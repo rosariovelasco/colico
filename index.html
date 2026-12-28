@@ -124,6 +124,9 @@ table.occ td.me{background:#d7eadf;color:var(--pri);font-weight:600}
 table.occ td.other{background:#eee;color:#888}
 table.occ td.free{color:#bbb}
 table.occ tr.tot td{background:#faf8f3;font-weight:600}
+.search{margin-bottom:10px}.search input{font-size:16px;padding:12px;border-radius:12px}
+.kv{display:flex;justify-content:space-between;gap:10px;font-size:14px;padding:4px 0;border-bottom:1px solid var(--line)}.kv span{color:var(--mut)}.kv b{text-align:right}
+.hint{background:var(--pri2);color:var(--pri);border-radius:10px;padding:8px 10px;font-size:14px;margin-top:8px}
 </style>
 </head>
 <body>
@@ -293,7 +296,8 @@ function keepScroll(fn){ const y=window.scrollY; fn(); window.scrollTo(0,y); }
 function renderList(){
   const now=new Date();
   const list=RES.filter(r=>state.showPast || new Date(r.check_out)>=now).sort((a,b)=>new Date(a.check_in)-new Date(b.check_in));
-  let h=`<div class="filters"><button class="btn sm ${state.showPast?'sec':''}" onclick="state.showPast=false;render()">Próximas</button><button class="btn sm ${state.showPast?'':'sec'}" onclick="state.showPast=true;render()">Todas</button></div>`;
+  let h=`<div class="search"><input id="q" type="search" placeholder="🔍 Buscar persona (ej: Salva)" value="${esc(state.q||'')}" oninput="state.q=this.value;renderSearch()"></div><div id="qres"></div><div id="lst">
+  <div class="filters"><button class="btn sm ${state.showPast?'sec':''}" onclick="state.showPast=false;render()">Próximas</button><button class="btn sm ${state.showPast?'':'sec'}" onclick="state.showPast=true;render()">Todas</button></div>`;
   if(!list.length) h+=`<div class="card mut">No hay reservas${state.showPast?'':' próximas'}. Toca <b>＋ Reservar</b> para crear la primera.</div>`;
   const pend=list.filter(r=>!isBlk(r)&&!r.extras.pagado);
   if(pend.length) h+=`<div class="card"><b>Cuotas pendientes: ${clp(pend.reduce((s,r)=>s+cuota(r),0))}</b><div class="mut">${pend.map(r=>`${esc(r.responsable)} ${clp(cuota(r))}`).join(' · ')}</div></div>`;
@@ -315,7 +319,39 @@ function renderList(){
       <button class="btn sec sm" onclick="shareRes('${r.id}')">WhatsApp</button>
       <button class="btn dan sm" onclick="askDel('${r.id}')">Eliminar</button></div></div>`;
   });
-  app.innerHTML=h;
+  app.innerHTML=h+'</div>';
+  renderSearch();
+}
+const norm = t=> (t||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim();
+// hasta qué día puede extender su estadía en la misma cama
+function canStayUntil(r,p){
+  if(!p.bed) return null;
+  let d=dLocal(p.outD);
+  for(let k=0;k<60;k++){ const key=ymd(d);
+    const other=occ(p.bed,key,r.id);
+    const mine=getPersonas(r).filter(x=>x!==p&&x.bed===p.bed&&pNights(x).includes(key)).length;
+    if(other || mine>=(BEDS[p.bed].type==='mat'?2:1)) break;
+    d=addDays(d,1); }
+  return ymd(d);
+}
+function renderSearch(){
+  const box=document.getElementById('qres'), lst=document.getElementById('lst'); if(!box) return;
+  const q=norm(state.q);
+  if(!q){ box.innerHTML=''; lst.style.display=''; return; }
+  lst.style.display='none';
+  const hits=[]; RES.filter(r=>!isBlk(r)).forEach(r=>getPersonas(r).forEach(p=>{ if(norm(p.nombre).includes(q)) hits.push({r,p}); }));
+  hits.sort((a,b)=>a.p.inD.localeCompare(b.p.inD));
+  if(!hits.length){ box.innerHTML=`<div class="card mut">No hay nadie llamado "${esc(state.q)}" en las reservas.</div>`; return; }
+  box.innerHTML=hits.map(({r,p})=>{ const n=pNights(p).length, until=canStayUntil(r,p), B=p.bed&&BEDS[p.bed];
+    return `<div class="card res" style="border-left-color:${color(r.responsable)}">
+      <div class="who">${esc(p.nombre)}</div>
+      <div class="kv"><span>Llega</span><b>${fmtD(dLocal(p.inD))}</b></div>
+      <div class="kv"><span>Se va</span><b>${fmtD(dLocal(p.outD))}</b></div>
+      <div class="kv"><span>Noches</span><b>${n} · ${clp(pCost(p))}</b></div>
+      <div class="kv"><span>Duerme en</span><b>${B?esc(B.house.name+' · '+B.room.name+' · '+B.label):'Colchón extra'}</b></div>
+      <div class="kv"><span>Grupo</span><b>${esc(r.responsable)}</b></div>
+      ${until?`<div class="hint">${until===p.outD?'Su cama está tomada desde el día que se va, así que no puede alargar en la misma cama.':(until>=ymd(addDays(dLocal(p.outD),60))?'Nadie tiene reservada su cama después: puede alargar su estadía en la misma cama.':`Puede quedarse en la misma cama hasta el <b>${fmtD(dLocal(until))}</b> (ese día llega otra persona).`)}</div>`:''}
+      <div class="acts"><button class="btn sec sm" onclick="showSum('${r.id}')">Ver su grupo</button></div></div>`; }).join('');
 }
 
 // ---------- RESUMEN (después de guardar / ver detalle) ----------
