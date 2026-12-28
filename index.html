@@ -127,6 +127,8 @@ table.occ tr.tot td{background:#faf8f3;font-weight:600}
 .search{margin-bottom:10px}.search input{font-size:16px;padding:12px;border-radius:12px}
 .kv{display:flex;justify-content:space-between;gap:10px;font-size:14px;padding:4px 0;border-bottom:1px solid var(--line)}.kv span{color:var(--mut)}.kv b{text-align:right}
 .hint{background:var(--pri2);color:var(--pri);border-radius:10px;padding:8px 10px;font-size:14px;margin-top:8px}
+.paybtn{border:1.5px solid var(--warn);color:var(--warn);background:#fff;border-radius:16px;padding:4px 10px;font-size:12px;margin-top:4px}
+.paybtn.ok{border-color:var(--pri);background:var(--pri);color:#fff}
 </style>
 </head>
 <body>
@@ -259,6 +261,8 @@ function getPersonas(r){
 }
 const pNights = p=> nightsBetween(dLocal(p.inD),dLocal(p.outD));
 const pCost = p=> pNights(p).length*CUOTA;
+const isPaid=(r,p)=> !!(r.extras.pagado||p.pagado);
+function pendiente(r){ return isBlk(r)?0:getPersonas(r).reduce((s,p)=>s+(isPaid(r,p)?0:pCost(p)),0); }
 function cuota(r){ return isBlk(r)?0:getPersonas(r).reduce((s,p)=>s+pCost(p),0); }
 function camasFrom(personas){
   const m={}; personas.forEach(p=>{ if(!p.bed) return; pNights(p).forEach(d=>{ ((m[p.bed]=m[p.bed]||{})[d]=m[p.bed][d]||[]).push(p.nombre); }); });
@@ -299,8 +303,8 @@ function renderList(){
   let h=`<div class="search"><input id="q" type="search" placeholder="🔍 Buscar persona (ej: Salva)" value="${esc(state.q||'')}" oninput="state.q=this.value;renderSearch()"></div><div id="qres"></div><div id="lst">
   <div class="filters"><button class="btn sm ${state.showPast?'sec':''}" onclick="state.showPast=false;render()">Próximas</button><button class="btn sm ${state.showPast?'':'sec'}" onclick="state.showPast=true;render()">Todas</button></div>`;
   if(!list.length) h+=`<div class="card mut">No hay reservas${state.showPast?'':' próximas'}. Toca <b>＋ Reservar</b> para crear la primera.</div>`;
-  const pend=list.filter(r=>!isBlk(r)&&!r.extras.pagado);
-  if(pend.length) h+=`<div class="card"><b>Cuotas pendientes: ${clp(pend.reduce((s,r)=>s+cuota(r),0))}</b><div class="mut">${pend.map(r=>`${esc(r.responsable)} ${clp(cuota(r))}`).join(' · ')}</div></div>`;
+  const pend=list.filter(r=>pendiente(r)>0);
+  if(pend.length) h+=`<div class="card"><b>Cuotas pendientes: ${clp(pend.reduce((s,r)=>s+pendiente(r),0))}</b><div class="mut">${pend.map(r=>`${esc(r.responsable)} ${clp(pendiente(r))}`).join(' · ')}</div></div>`;
   list.forEach(r=>{
     const ns=nightsBetween(r.check_in,r.check_out).length;
     if(isBlk(r)){ h+=`<div class="card res" style="border-left-color:#555;background:#efefef">
@@ -312,10 +316,10 @@ function renderList(){
     h+=`<div class="card res" style="border-left-color:${color(r.responsable)}">
       <div class="top"><div><div class="who">${esc(r.responsable)}</div>
       <div class="when">${fmtD(r.check_in)} → ${fmtD(r.check_out)} · ${ps.length} persona${ps.length===1?'':'s'}</div></div>
-      <div style="text-align:right;font-size:13px"><b>${clp(cuota(r))}</b><br>${ex.pagado?'<span style="color:var(--pri)">✓ pagado</span>':'<span style="color:var(--warn)">pendiente</span>'}</div></div>
+      <div style="text-align:right;font-size:13px"><b>${clp(cuota(r))}</b><br>${!pendiente(r)?'<span style="color:var(--pri)">✓ todo pagado</span>':`<span style="color:var(--warn)">falta ${clp(pendiente(r))}</span>`}</div></div>
       <div class="mut" style="margin-top:6px">${ps.map(p=>esc(p.nombre)).join(', ')}</div>
       <div class="acts"><button class="btn sm" onclick="showSum('${r.id}')">Ver detalle</button><button class="btn sec sm" onclick="editRes('${r.id}')">Editar</button>
-      <button class="btn sec sm" onclick="togPaid('${r.id}')">${ex.pagado?'Marcar pendiente':'Marcar pagado'}</button>
+      <button class="btn sec sm" onclick="showSum('${r.id}')">Pagos</button>
       <button class="btn sec sm" onclick="shareRes('${r.id}')">WhatsApp</button>
       <button class="btn dan sm" onclick="askDel('${r.id}')">Eliminar</button></div></div>`;
   });
@@ -347,7 +351,7 @@ function renderSearch(){
       <div class="who">${esc(p.nombre)}</div>
       <div class="kv"><span>Llega</span><b>${fmtD(dLocal(p.inD))}</b></div>
       <div class="kv"><span>Se va</span><b>${fmtD(dLocal(p.outD))}</b></div>
-      <div class="kv"><span>Noches</span><b>${n} · ${clp(pCost(p))}</b></div>
+      <div class="kv"><span>Noches</span><b>${n} · ${clp(pCost(p))} ${isPaid(r,p)?'<span style="color:var(--pri)">✓ pagado</span>':'<span style="color:var(--warn)">pendiente</span>'}</b></div>
       <div class="kv"><span>Duerme en</span><b>${B?esc(B.house.name+' · '+B.room.name+' · '+B.label):'Colchón extra'}</b></div>
       <div class="kv"><span>Grupo</span><b>${esc(r.responsable)}</b></div>
       ${until?`<div class="hint">${until===p.outD?'Su cama está tomada desde el día que se va, así que no puede alargar en la misma cama.':(until>=ymd(addDays(dLocal(p.outD),60))?'Nadie tiene reservada su cama después: puede alargar su estadía en la misma cama.':`Puede quedarse en la misma cama hasta el <b>${fmtD(dLocal(until))}</b> (ese día llega otra persona).`)}</div>`:''}
@@ -378,8 +382,11 @@ function renderSummary(){
     h+=`</tbody></table></div><div class="mut" style="font-size:12px;margin-top:6px">Verde = tu grupo · gris = otro grupo · blanco = libre</div></div>`;
   });
   // totales
-  h+=`<div class="card"><h3>Total por persona</h3>${ps.map(p=>{ const n=pNights(p).length; return `<div class="nsum"><span><b>${esc(p.nombre)}</b><br><small class="mut">${fmtN(p.inD)} → ${fmtN(p.outD)} · ${p.bed?esc(BEDS[p.bed].room.name+' · '+BEDS[p.bed].label):'Colchón extra'}</small></span><span>${n} noche${n===1?'':'s'}<br><b>${clp(pCost(p))}</b></span></div>`; }).join('')}
+  h+=`<div class="card"><h3>Total por persona</h3>${ps.map(p=>{ const n=pNights(p).length; return `<div class="nsum"><span><b>${esc(p.nombre)}</b><br><small class="mut">${fmtN(p.inD)} → ${fmtN(p.outD)} · ${p.bed?esc(BEDS[p.bed].room.name+' · '+BEDS[p.bed].label):'Colchón extra'}</small></span><span style="text-align:right">${n} noche${n===1?'':'s'} · <b>${clp(pCost(p))}</b><br><button class="paybtn ${isPaid(r,p)?'ok':''}" onclick="togPersonPaid('${r.id}',${ps.indexOf(p)})">${isPaid(r,p)?'✓ Pagado':'Marcar pagado'}</button></span></div>`; }).join('')}
     <div class="grand"><span>Total del grupo</span><b>${clp(cuota(r))}</b></div>
+    <div class="kv"><span>Pagado</span><b style="color:var(--pri)">${clp(cuota(r)-pendiente(r))}</b></div>
+    <div class="kv"><span>Falta</span><b style="color:${pendiente(r)?'var(--warn)':'var(--pri)'}">${clp(pendiente(r))}</b></div>
+    ${pendiente(r)?`<button class="btn sec sm" style="margin-top:8px" onclick="setAllPaid('${r.id}',true)">Marcar todo pagado</button>`:`<button class="btn sec sm" style="margin-top:8px" onclick="setAllPaid('${r.id}',false)">Volver todo a pendiente</button>`}
     <div class="mut" style="font-size:12px">${clp(CUOTA)} por persona por noche · ${ps.reduce((s,p)=>s+pNights(p).length,0)} noches-persona</div></div>
     <div class="row"><button class="btn sec" onclick="editRes('${r.id}')">Editar</button><button class="btn sec" onclick="shareRes('${r.id}')">WhatsApp</button><button class="btn" onclick="state.justSaved=false;state.tab='list';render()">Listo</button></div>`;
   app.innerHTML=h;
@@ -395,7 +402,7 @@ function editRes(id){
   const r=RES.find(x=>x.id===id), blk=isBlk(r);
   const e=blank(); e.id=r.id; e.responsable=r.responsable; e.notas=r.notas||'';
   if(blk){ e.tipo='bloqueo'; const casas={g:false,c:false}; blkHouses(r).forEach(x=>casas[x.id]=true); e.blk={inD:ymd(r.check_in),inT:hm(r.check_in),outD:ymd(r.check_out),outT:hm(r.check_out),casas}; }
-  else { e.personas=getPersonas(r).map(p=>({...p})); e.extras={cuna:!!r.extras.cuna,mascotas:r.extras.mascotas||'',pagado:!!r.extras.pagado}; }
+  else { e.personas=getPersonas(r).map(p=>({...p})); e.personas=e.personas.map(p=>({...p,pagado:isPaid(r,p)})); e.extras={cuna:!!r.extras.cuna,mascotas:r.extras.mascotas||'',pagado:false}; }
   state.edit=e; state.tab='new'; render();
 }
 function renderForm(){
@@ -511,7 +518,7 @@ function pickExtra(h){ const c=state.edit.cur; c.bed=null; c.extra=h; keepScroll
 function savePerson(){
   const f=state.edit, c=f.cur;
   if(!c.bed && !c.extra){ document.getElementById('sErr').textContent='Elige una cama o colchón extra.'; return; }
-  const p={nombre:c.nombre,inD:c.inD,inT:c.inT,outD:c.outD,outT:c.outT,bed:c.bed||null,extra:c.bed?null:c.extra};
+  const p={nombre:c.nombre,inD:c.inD,inT:c.inT,outD:c.outD,outT:c.outT,bed:c.bed||null,extra:c.bed?null:c.extra,pagado:!!c.pagado};
   if(c.idx>=0) f.personas[c.idx]=p; else f.personas.push(p);
   f.cur=null; render();
 }
@@ -587,8 +594,11 @@ async function submitForm(){
     state.tab='list'; render();
   }catch(e){ try{ await load(); }catch(_){} state.tab='new'; render(); const el=document.getElementById('fErr'); if(el){ el.textContent=e.message; el.scrollIntoView({block:'center'}); } else showMsg(e.message); }
 }
-async function togPaid(id){ const r=RES.find(x=>x.id===id); const n={...r,extras:{...r.extras,pagado:!r.extras.pagado}};
-  try{ await saveRes(n); await load(); }catch(e){ showMsg(e.message) } }
+async function savePays(r, personas){
+  const n={...r,extras:{...r.extras,personas,pagado:false}};
+  try{ await saveRes(n); await load(); state.tab='sum'; state.sumId=r.id; keepScroll(renderSummary); }catch(e){ showMsg(e.message) } }
+function togPersonPaid(id,i){ const r=RES.find(x=>x.id===id); const ps=getPersonas(r).map(p=>({...p,pagado:isPaid(r,p)})); ps[i].pagado=!ps[i].pagado; savePays(r,ps); }
+function setAllPaid(id,v){ const r=RES.find(x=>x.id===id); savePays(r,getPersonas(r).map(p=>({...p,pagado:v}))); }
 function askDel(id){ const r=RES.find(x=>x.id===id);
   showMsg(`¿Eliminar ${isBlk(r)?'el bloqueo':'la reserva de '+esc(r.responsable)} (${fmtD(r.check_in)})?`, async()=>{ try{ await delRes(id); await load(); }catch(e){ showMsg(e.message) } }); }
 function showMsg(txt, onOk){
@@ -600,8 +610,8 @@ function showMsg(txt, onOk){
 function shareRes(id){
   const r=RES.find(x=>x.id===id), ps=getPersonas(r);
   let t=`🏡 *Colico* – grupo ${r.responsable}\n📅 ${fmtD(r.check_in)} → ${fmtD(r.check_out)}\n\n`;
-  t+=ps.map(p=>`• *${p.nombre}*: ${fmtN(p.inD)} → ${fmtN(p.outD)} (${pNights(p).length} noches) · ${p.bed?BEDS[p.bed].house.name+', '+BEDS[p.bed].room.name+' ('+BEDS[p.bed].label+')':'colchón extra'} · ${clp(pCost(p))}`).join('\n');
-  t+=`\n\n💰 *Total grupo: ${clp(cuota(r))}*${r.extras.pagado?' ✓ pagado':''}`;
+  t+=ps.map(p=>`• *${p.nombre}*: ${fmtN(p.inD)} → ${fmtN(p.outD)} (${pNights(p).length} noches) · ${p.bed?BEDS[p.bed].house.name+', '+BEDS[p.bed].room.name+' ('+BEDS[p.bed].label+')':'colchón extra'} · ${clp(pCost(p))}${isPaid(r,p)?' ✓':''}`).join('\n');
+  t+=`\n\n💰 *Total grupo: ${clp(cuota(r))}*${pendiente(r)?` · falta ${clp(pendiente(r))}`:' ✓ todo pagado'}`;
   if(r.notas) t+=`\n📝 ${r.notas}`;
   const url='https://wa.me/?text='+encodeURIComponent(t);
   try{ window.open(url,'_blank') || (location.href=url); }catch(e){ location.href=url; }
