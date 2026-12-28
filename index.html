@@ -135,6 +135,8 @@ table.occ tr.tot td{background:#f3f9fa;font-weight:600}
 .paybtn.ok{border-color:var(--pri);background:var(--pri);color:#fff}
 .tcard{border-left:5px solid var(--sun)}.tcard .top{display:flex;justify-content:space-between;align-items:center}
 .prow{cursor:pointer}
+.qcard{border-left:5px solid var(--forest)}
+.pill{background:var(--pri2);color:var(--pri);border-radius:10px;padding:1px 7px;font-size:11px}
 </style>
 </head>
 <body>
@@ -208,17 +210,20 @@ function normalize(r){ // compatibilidad con formato antiguo {bed,nombres}
   r.extras=r.extras||{}; return r;
 }
 
+let QUIN=[];
+const isQ = r=> (r.extras||{}).tipo==='quincena';
+function splitQ(all){ QUIN=all.filter(isQ); RES=all.filter(r=>!isQ(r)); }
 async function load(){
-  if(LOCAL){ RES = localGet().map(normalize); return render(); }
+  if(LOCAL){ splitQ(localGet().map(normalize)); return render(); }
   try{
-    RES = (await rpc('colico_list',{}) || []).map(normalize);
+    splitQ((await rpc('colico_list',{}) || []).map(normalize));
     render();
   }catch(e){
     if(e.status===404 || e.code==='PGRST202') goLocal('La base de datos aún no está creada (falta correr el SQL en Supabase). Modo prueba: los datos quedan solo en este teléfono.');
     else goLocal('Sin conexión con la base. Modo prueba: los datos quedan solo en este teléfono.');
   }
 }
-function goLocal(msg){ LOCAL=true; const b=document.getElementById('banner'); b.textContent='⚠️ '+msg; b.classList.remove('hidden'); RES=localGet().map(normalize); render(); }
+function goLocal(msg){ LOCAL=true; const b=document.getElementById('banner'); b.textContent='⚠️ '+msg; b.classList.remove('hidden'); splitQ(localGet().map(normalize)); render(); }
 
 async function saveRes(r){
   const conf = conflicts(r);
@@ -313,6 +318,7 @@ function renderList(){
   const list=RES.filter(r=>state.showPast || new Date(r.check_out)>=now).sort((a,b)=>new Date(a.check_in)-new Date(b.check_in));
   let h=`<div class="search"><input id="q" type="search" placeholder="🔍 Buscar persona (ej: Salva)" value="${esc(state.q||'')}" oninput="state.q=this.value;renderSearch()"></div><div id="qres"></div><div id="lst">
   <div class="filters"><button class="btn sm ${state.showPast?'sec':''}" onclick="state.showPast=false;render()">Próximas</button><button class="btn sm ${state.showPast?'':'sec'}" onclick="state.showPast=true;render()">Todas</button></div>`;
+  h+=quincenaCard();
   if(!list.length) h+=`<div class="card mut">No hay reservas${state.showPast?'':' próximas'}. Toca <b>＋ Reservar</b> para crear la primera.</div>`;
   const pend=list.filter(r=>pendiente(r)>0);
   if(pend.length) h+=`<div class="card"><b>Cuotas pendientes: ${clp(pend.reduce((s,r)=>s+pendiente(r),0))}</b><div class="mut">${pend.map(r=>`${esc(r.responsable)} ${clp(pendiente(r))}`).join(' · ')}</div></div>`;
@@ -338,6 +344,36 @@ function renderList(){
   renderSearch();
 }
 const norm = t=> (t||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim();
+// ---------- RESPONSABLES DE LA QUINCENA ----------
+function quincenaOf(d){ d=new Date(d); const y=d.getFullYear(), m=d.getMonth(); const first=d.getDate()<=15;
+  const a=new Date(y,m,first?1:16), b=first?new Date(y,m,16):new Date(y,m+1,1); return {a:ymd(a), b:ymd(b), label:`${first?'1':'16'} al ${first?'15':new Date(y,m+1,0).getDate()} de ${a.toLocaleDateString('es-CL',{month:'long'})}`}; }
+function nextQuincenas(n){ const out=[]; let d=new Date(); for(let i=0;i<n;i++){ const q=quincenaOf(d); out.push(q); d=dLocal(q.b); } return out; }
+const qRec = q=> QUIN.find(r=>ymd(r.check_in)===q.a);
+const qNames = q=> ((qRec(q)||{}).extras||{}).resp || [];
+function quincenaCard(){
+  const qs=nextQuincenas(6);
+  return `<div class="card qcard"><h3>Responsables de la quincena</h3><div class="mut" style="font-size:12px;margin-bottom:6px">Quienes están a cargo de las casas cada quincena (hasta 3). No tiene que ver con los pagos.</div>
+    ${qs.map((q,i)=>{ const n=qNames(q); return `<div class="nsum prow" onclick="editQ(${i})"><span>${q.label}${i===0?' <small class="pill">ahora</small>':''}</span><span style="text-align:right">${n.length?`<b>${n.map(esc).join(', ')}</b>`:'<span class="mut">sin responsable · agregar</span>'}</span></div>`; }).join('')}</div>`;
+}
+function editQ(i){
+  const q=nextQuincenas(6)[i], n=qNames(q);
+  const m=document.createElement('div'); m.className='modal';
+  m.innerHTML=`<div class="card"><h3>Responsables</h3><div class="mut">${q.label}</div>
+    ${[0,1,2].map(k=>`<input class="qin" style="margin-top:8px" placeholder="Responsable ${k+1}${k?' (opcional)':''}" value="${esc(n[k]||'')}">`).join('')}
+    <div id="qErr" class="err"></div>
+    <div class="row" style="margin-top:12px"><button class="btn sec">Cancelar</button><button class="btn">Guardar</button></div></div>`;
+  document.body.appendChild(m);
+  const bs=m.querySelectorAll('button'); bs[0].onclick=()=>m.remove();
+  bs[1].onclick=async()=>{
+    const names=[...m.querySelectorAll('.qin')].map(x=>x.value.trim()).filter(Boolean).slice(0,3);
+    const old=qRec(q);
+    try{
+      if(!names.length && old){ await delRes(old.id); }
+      else if(names.length){ await saveRes({id:old?old.id:null,responsable:names.join(', '),check_in:dLocal(q.a).toISOString(),check_out:dLocal(q.b).toISOString(),camas:[],extras:{tipo:'quincena',resp:names},notas:''}); }
+      m.remove(); await load();
+    }catch(e){ m.querySelector('#qErr').textContent=e.message; }
+  };
+}
 // totales por persona sumando todas sus estadías (todas las reservas)
 function peopleTotals(){
   const m={};
@@ -444,7 +480,7 @@ function renderForm(){
   if(f.cur) return renderPersonStep();
   const blk=f.tipo==='bloqueo';
   let h=`<div class="card">${f.id?'':`<div class="filters"><button class="btn sm ${blk?'sec':''}" onclick="state.edit.tipo='reserva';renderForm()">Reserva familiar</button><button class="btn sm ${blk?'':'sec'}" onclick="state.edit.tipo='bloqueo';renderForm()">🔒 Bloquear fechas</button></div>`}
-    <label>${blk?'Motivo':'Responsable del grupo'}</label><input id="fResp" value="${esc(f.responsable)}" placeholder="${blk?'Ej: Arriendo':'Ej: Rosario'}" oninput="state.edit.responsable=this.value"></div>`;
+    <label>${blk?'Motivo':'Nombre del grupo (quién reserva)'}</label><input id="fResp" value="${esc(f.responsable)}" placeholder="${blk?'Ej: Arriendo':'Ej: Familia Izquierdo'}" oninput="state.edit.responsable=this.value"></div>`;
   if(blk){
     const b=f.blk, ok=b.inD&&b.outD;
     h+=`<div class="card"><h3>Fechas</h3><button class="datebtn" onclick="openPick('blk')">${ok?`<b>${fmtD(dLocal(b.inD))}</b> → <b>${fmtD(dLocal(b.outD))}</b> · cambiar`:'📅 Elegir fechas'}</button>
