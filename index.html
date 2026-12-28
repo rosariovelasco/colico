@@ -140,6 +140,11 @@ table.occ tr.tot td{background:#f3f9fa;font-weight:600}
 .fcard{border-left:5px solid var(--sun)}
 .fmlist{max-height:40vh;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:4px 10px}
 .fmlist .chk{margin:6px 0}
+.fcard summary{display:flex;justify-content:space-between;align-items:center;gap:10px;cursor:pointer;list-style:none}
+.fcard summary::-webkit-details-marker{display:none}
+.fcard summary::after{content:'▾';color:var(--mut);margin-left:6px;transition:transform .2s}
+.fcard[open] summary::after{transform:rotate(180deg)}
+.fcard[open] summary{margin-bottom:8px;padding-bottom:8px;border-bottom:1px solid var(--line)}
 </style>
 </head>
 <body>
@@ -400,12 +405,12 @@ function famData(f){
 }
 function famCard(f){
   const d=famData(f);
-  return `<div class="card fcard"><div class="top" style="display:flex;justify-content:space-between;align-items:center"><div class="who">${esc(f.responsable)}</div><b>${clp(d.total)}</b></div>
+  return `<details class="card fcard"><summary><span class="who">${esc(f.responsable)}</span><span style="text-align:right"><b>${clp(d.total)}</b>${d.falta?`<br><small style="color:var(--warn)">falta ${clp(d.falta)}</small>`:(d.total?'<br><small style="color:var(--pri)">✓ pagado</small>':'')}</span></summary>
     ${d.rows.map(r=>`<div class="nsum"><span>${esc(r.nombre)}<br><small class="mut">${r.stays?`${r.stays} estadía${r.stays===1?'':'s'} · ${r.noches} noches`:'sin estadías aún'}</small></span><span style="text-align:right">${clp(r.total)}<br><small style="color:${r.falta?'var(--warn)':'var(--pri)'}">${r.falta?'falta '+clp(r.falta):(r.total?'✓ pagado':'')}</small></span></div>`).join('')}
     <div class="grand"><span>Total familia</span><b>${clp(d.total)}</b></div>
     <div class="kv"><span>Pagado</span><b style="color:var(--pri)">${clp(d.total-d.falta)}</b></div>
     <div class="kv"><span>Falta</span><b style="color:${d.falta?'var(--warn)':'var(--pri)'}">${clp(d.falta)}</b></div>
-    <div class="acts">${d.falta?`<button class="btn sm" onclick="payFam('${f.id}')">Marcar todo pagado</button>`:''}<button class="btn sec sm" onclick="editFam('${f.id}')">Editar</button><button class="btn dan sm" onclick="delFam('${f.id}')">Eliminar</button></div></div>`;
+    <div class="acts">${d.falta?`<button class="btn sm" onclick="payFam('${f.id}')">Marcar todo pagado</button>`:''}<button class="btn sec sm" onclick="editFam('${f.id}')">Editar</button><button class="btn dan sm" onclick="delFam('${f.id}')">Eliminar</button></div></details>`;
 }
 function editFam(id){
   const f=id?FAM.find(x=>x.id===id):null, sel=new Set((f?f.extras.miembros:[])||[]);
