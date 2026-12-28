@@ -5,6 +5,11 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#2f5d50">
 <title>Colico · Casas</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Colico">
 <style>
 :root{--bg:#f4f1ea;--card:#fff;--ink:#1f2a26;--mut:#6b7570;--pri:#2f5d50;--pri2:#e3ece8;--line:#e2ddd2;--free:#e7f3ec;--freeb:#9cc8ad;--occ:#f1ecec;--occb:#d6c6c6;--sel:#2f5d50;--warn:#b4462f}
 *{box-sizing:border-box}
@@ -568,6 +573,7 @@ function shareRes(id){
 
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{ state.tab=b.dataset.t; if(b.dataset.t==='new'&&!state.edit) state.edit=blank(); render(); });
 load();
+if('serviceWorker' in navigator && location.protocol==='https:') navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
 </body>
 </html>
