@@ -137,6 +137,9 @@ table.occ tr.tot td{background:#f3f9fa;font-weight:600}
 .prow{cursor:pointer}
 .qcard{border-left:5px solid var(--forest)}
 .pill{background:var(--pri2);color:var(--pri);border-radius:10px;padding:1px 7px;font-size:11px}
+.fcard{border-left:5px solid var(--sun)}
+.fmlist{max-height:40vh;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:4px 10px}
+.fmlist .chk{margin:6px 0}
 </style>
 </head>
 <body>
@@ -212,7 +215,9 @@ function normalize(r){ // compatibilidad con formato antiguo {bed,nombres}
 
 let QUIN=[];
 const isQ = r=> (r.extras||{}).tipo==='quincena';
-function splitQ(all){ QUIN=all.filter(isQ); RES=all.filter(r=>!isQ(r)); }
+let FAM=[];
+const isF = r=> (r.extras||{}).tipo==='familia';
+function splitQ(all){ QUIN=all.filter(isQ); FAM=all.filter(isF); RES=all.filter(r=>!isQ(r)&&!isF(r)); }
 async function load(){
   if(LOCAL){ splitQ(localGet().map(normalize)); return render(); }
   try{
@@ -387,9 +392,67 @@ function totalCard(t){ return `<div class="card tcard"><div class="top"><div cla
   <div class="mut">${t.stays.length} estadía${t.stays.length===1?'':'s'} · ${t.noches} noche${t.noches===1?'':'s'} en total</div>
   <div class="kv"><span>Pagado</span><b style="color:var(--pri)">${clp(t.total-t.falta)}</b></div>
   <div class="kv"><span>Falta</span><b style="color:${t.falta?'var(--warn)':'var(--pri)'}">${clp(t.falta)}</b></div></div>`; }
+// ---------- FAMILIAS (a quiénes les pago yo) ----------
+function famData(f){
+  const ts=peopleTotals(), mem=(f.extras.miembros||[]);
+  const rows=mem.map(n=>{ const t=ts.find(x=>norm(x.nombre)===norm(n)); return {nombre:n, noches:t?t.noches:0, total:t?t.total:0, falta:t?t.falta:0, stays:t?t.stays.length:0}; });
+  return {rows, total:rows.reduce((s,r)=>s+r.total,0), falta:rows.reduce((s,r)=>s+r.falta,0)};
+}
+function famCard(f){
+  const d=famData(f);
+  return `<div class="card fcard"><div class="top" style="display:flex;justify-content:space-between;align-items:center"><div class="who">${esc(f.responsable)}</div><b>${clp(d.total)}</b></div>
+    ${d.rows.map(r=>`<div class="nsum"><span>${esc(r.nombre)}<br><small class="mut">${r.stays?`${r.stays} estadía${r.stays===1?'':'s'} · ${r.noches} noches`:'sin estadías aún'}</small></span><span style="text-align:right">${clp(r.total)}<br><small style="color:${r.falta?'var(--warn)':'var(--pri)'}">${r.falta?'falta '+clp(r.falta):(r.total?'✓ pagado':'')}</small></span></div>`).join('')}
+    <div class="grand"><span>Total familia</span><b>${clp(d.total)}</b></div>
+    <div class="kv"><span>Pagado</span><b style="color:var(--pri)">${clp(d.total-d.falta)}</b></div>
+    <div class="kv"><span>Falta</span><b style="color:${d.falta?'var(--warn)':'var(--pri)'}">${clp(d.falta)}</b></div>
+    <div class="acts">${d.falta?`<button class="btn sm" onclick="payFam('${f.id}')">Marcar todo pagado</button>`:''}<button class="btn sec sm" onclick="editFam('${f.id}')">Editar</button><button class="btn dan sm" onclick="delFam('${f.id}')">Eliminar</button></div></div>`;
+}
+function editFam(id){
+  const f=id?FAM.find(x=>x.id===id):null, sel=new Set((f?f.extras.miembros:[])||[]);
+  const known=[...new Set([...peopleTotals().map(t=>t.nombre), ...sel])].sort((a,b)=>a.localeCompare(b,'es'));
+  const m=document.createElement('div'); m.className='modal';
+  const draw=()=>{ m.innerHTML=`<div class="card" style="max-height:85vh;overflow:auto"><h3>${f?'Editar familia':'Nueva familia'}</h3>
+    <label>Nombre</label><input id="fmName" value="${esc(m._name ?? (f?f.responsable:''))}" placeholder="Ej: Familia de Rosario">
+    <label>¿A quiénes les pagas tú?</label>
+    <div class="fmlist">${known.map(n=>`<label class="chk"><input type="checkbox" value="${esc(n)}" ${sel.has(n)?'checked':''}> ${esc(n)}</label>`).join('')||'<div class="mut">Todavía no hay personas en reservas.</div>'}</div>
+    <div class="row" style="margin-top:8px"><input id="fmNew" placeholder="Agregar otro nombre"><button class="btn sec" style="flex:none" id="fmAdd">＋</button></div>
+    <div id="fmErr" class="err"></div>
+    <div class="row" style="margin-top:12px"><button class="btn sec" id="fmCancel">Cancelar</button><button class="btn" id="fmSave">Guardar</button></div></div>`;
+    m.querySelectorAll('.fmlist input').forEach(c=>c.onchange=()=>{ c.checked?sel.add(c.value):sel.delete(c.value); });
+    m.querySelector('#fmName').oninput=e=>m._name=e.target.value;
+    m.querySelector('#fmAdd').onclick=()=>{ const v=m.querySelector('#fmNew').value.trim(); if(!v) return; if(!known.some(k=>norm(k)===norm(v))) known.push(v); sel.add(known.find(k=>norm(k)===norm(v))); draw(); };
+    m.querySelector('#fmCancel').onclick=()=>m.remove();
+    m.querySelector('#fmSave').onclick=async()=>{
+      const name=(m.querySelector('#fmName').value||'').trim(), mem=[...sel];
+      if(!name) return m.querySelector('#fmErr').textContent='Ponle un nombre a la familia.';
+      if(!mem.length) return m.querySelector('#fmErr').textContent='Elige al menos un miembro.';
+      try{ await saveRes({id:f?f.id:null,responsable:name,check_in:'2020-01-01T12:00:00Z',check_out:'2100-01-01T12:00:00Z',camas:[],extras:{tipo:'familia',miembros:mem},notas:''});
+        try{localStorage.setItem('colico_fam',name)}catch(e){}
+        m.remove(); await load(); state.tab='people'; render(); }catch(e){ m.querySelector('#fmErr').textContent=e.message; }
+    };
+  };
+  document.body.appendChild(m); draw();
+}
+function delFam(id){ const f=FAM.find(x=>x.id===id);
+  showMsg(`¿Eliminar la familia "${esc(f.responsable)}"? Las reservas y los pagos no se tocan.`, async()=>{ try{ await delRes(id); await load(); state.tab='people'; render(); }catch(e){ showMsg(e.message) } }); }
+function payFam(id){
+  const f=FAM.find(x=>x.id===id), mem=new Set((f.extras.miembros||[]).map(norm)), d=famData(f);
+  const m=document.createElement('div'); m.className='modal';
+  m.innerHTML=`<div class="card"><p>¿Marcar como pagado todo lo de <b>${esc(f.responsable)}</b>? Son <b>${clp(d.falta)}</b> de ${d.rows.filter(r=>r.falta).map(r=>esc(r.nombre)).join(', ')}.</p><div class="row"><button class="btn sec">Cancelar</button><button class="btn">Sí, pagado</button></div></div>`;
+  document.body.appendChild(m); const bs=m.querySelectorAll('button'); bs[0].onclick=()=>m.remove();
+  bs[1].onclick=async()=>{ m.remove();
+    try{ for(const r of RES.filter(r=>!isBlk(r))){ const ps=getPersonas(r); if(!ps.some(p=>mem.has(norm(p.nombre))&&!isPaid(r,p))) continue;
+        const np=ps.map(p=>({...p,pagado:isPaid(r,p)||mem.has(norm(p.nombre))}));
+        await saveRes({...r,extras:{...r.extras,personas:np,pagado:false}}); }
+      await load(); state.tab='people'; render(); }catch(e){ showMsg(e.message) } };
+}
 function renderPeople(){
   const ts=peopleTotals();
-  let h=`<div class="card"><h3>Gastos por persona</h3><div class="mut">Suma todas las estadías de cada persona, en cualquier fecha y grupo.</div></div>`;
+  let h=`<div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">Familias</h3><button class="btn sm" onclick="editFam(null)">＋ Nueva familia</button></div>
+    <div class="mut" style="font-size:12px;margin-top:4px">Arma tu familia con las personas a las que tú les pagas, y la app suma todas sus estadías.</div></div>`;
+  let mine=''; try{ mine=localStorage.getItem('colico_fam')||'' }catch(e){}
+  [...FAM].sort((a,b)=>(b.responsable===mine)-(a.responsable===mine)).forEach(f=>h+=famCard(f));
+  h+=`<div class="card"><h3>Gastos por persona</h3><div class="mut">Suma todas las estadías de cada persona, en cualquier fecha y grupo.</div></div>`;
   if(!ts.length) h+=`<div class="card mut">Todavía no hay personas en las reservas.</div>`;
   h+=`<div class="card">${ts.map(t=>`<div class="nsum prow" onclick="state.q='${esc(t.nombre).replace(/'/g,"\\'")}';state.tab='list';render()"><span><b>${esc(t.nombre)}</b><br><small class="mut">${t.stays.length} estadía${t.stays.length===1?'':'s'} · ${t.noches} noches</small></span><span style="text-align:right"><b>${clp(t.total)}</b><br><small style="color:${t.falta?'var(--warn)':'var(--pri)'}">${t.falta?'falta '+clp(t.falta):'✓ pagado'}</small></span></div>`).join('')}
     ${ts.length?`<div class="grand"><span>Total general</span><b>${clp(ts.reduce((s,t)=>s+t.total,0))}</b></div><div class="kv"><span>Falta cobrar</span><b style="color:var(--warn)">${clp(ts.reduce((s,t)=>s+t.falta,0))}</b></div>`:''}</div>`;
