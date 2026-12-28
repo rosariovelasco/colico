@@ -133,6 +133,8 @@ table.occ tr.tot td{background:#f3f9fa;font-weight:600}
 .hint{background:var(--pri2);color:var(--pri);border-radius:10px;padding:8px 10px;font-size:14px;margin-top:8px}
 .paybtn{border:1.5px solid var(--warn);color:var(--warn);background:#fff;border-radius:16px;padding:4px 10px;font-size:12px;margin-top:4px}
 .paybtn.ok{border-color:var(--pri);background:var(--pri);color:#fff}
+.tcard{border-left:5px solid var(--sun)}.tcard .top{display:flex;justify-content:space-between;align-items:center}
+.prow{cursor:pointer}
 </style>
 </head>
 <body>
@@ -144,6 +146,7 @@ table.occ tr.tot td{background:#f3f9fa;font-weight:600}
 <main id="app"></main>
 <nav>
   <button data-t="list" class="on"><b>📋</b>Reservas</button>
+  <button data-t="people"><b>👥</b>Personas</button>
   <button data-t="new"><b>＋</b>Reservar</button>
 </nav>
 
@@ -298,6 +301,7 @@ function render(){
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===state.tab));
   if(state.tab==='list') renderList();
   else if(state.tab==='sum') renderSummary();
+  else if(state.tab==='people') renderPeople();
   else renderForm();
   window.scrollTo(0,0);
 }
@@ -334,6 +338,28 @@ function renderList(){
   renderSearch();
 }
 const norm = t=> (t||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim();
+// totales por persona sumando todas sus estadías (todas las reservas)
+function peopleTotals(){
+  const m={};
+  RES.filter(r=>!isBlk(r)).forEach(r=>getPersonas(r).forEach(p=>{
+    const k=norm(p.nombre); if(!k) return;
+    const t=m[k]=m[k]||{nombre:p.nombre,stays:[],noches:0,total:0,falta:0};
+    const c=pCost(p); t.stays.push({r,p}); t.noches+=pNights(p).length; t.total+=c; if(!isPaid(r,p)) t.falta+=c;
+  }));
+  return Object.values(m).sort((a,b)=>a.nombre.localeCompare(b.nombre,'es'));
+}
+function totalCard(t){ return `<div class="card tcard"><div class="top"><div class="who">${esc(t.nombre)}</div><b>${clp(t.total)}</b></div>
+  <div class="mut">${t.stays.length} estadía${t.stays.length===1?'':'s'} · ${t.noches} noche${t.noches===1?'':'s'} en total</div>
+  <div class="kv"><span>Pagado</span><b style="color:var(--pri)">${clp(t.total-t.falta)}</b></div>
+  <div class="kv"><span>Falta</span><b style="color:${t.falta?'var(--warn)':'var(--pri)'}">${clp(t.falta)}</b></div></div>`; }
+function renderPeople(){
+  const ts=peopleTotals();
+  let h=`<div class="card"><h3>Gastos por persona</h3><div class="mut">Suma todas las estadías de cada persona, en cualquier fecha y grupo.</div></div>`;
+  if(!ts.length) h+=`<div class="card mut">Todavía no hay personas en las reservas.</div>`;
+  h+=`<div class="card">${ts.map(t=>`<div class="nsum prow" onclick="state.q='${esc(t.nombre).replace(/'/g,"\\'")}';state.tab='list';render()"><span><b>${esc(t.nombre)}</b><br><small class="mut">${t.stays.length} estadía${t.stays.length===1?'':'s'} · ${t.noches} noches</small></span><span style="text-align:right"><b>${clp(t.total)}</b><br><small style="color:${t.falta?'var(--warn)':'var(--pri)'}">${t.falta?'falta '+clp(t.falta):'✓ pagado'}</small></span></div>`).join('')}
+    ${ts.length?`<div class="grand"><span>Total general</span><b>${clp(ts.reduce((s,t)=>s+t.total,0))}</b></div><div class="kv"><span>Falta cobrar</span><b style="color:var(--warn)">${clp(ts.reduce((s,t)=>s+t.falta,0))}</b></div>`:''}</div>`;
+  app.innerHTML=h;
+}
 // hasta qué día puede extender su estadía en la misma cama
 function canStayUntil(r,p){
   if(!p.bed) return null;
@@ -353,7 +379,8 @@ function renderSearch(){
   const hits=[]; RES.filter(r=>!isBlk(r)).forEach(r=>getPersonas(r).forEach(p=>{ if(norm(p.nombre).includes(q)) hits.push({r,p}); }));
   hits.sort((a,b)=>a.p.inD.localeCompare(b.p.inD));
   if(!hits.length){ box.innerHTML=`<div class="card mut">No hay nadie llamado "${esc(state.q)}" en las reservas.</div>`; return; }
-  box.innerHTML=hits.map(({r,p})=>{ const n=pNights(p).length, until=canStayUntil(r,p), B=p.bed&&BEDS[p.bed];
+  const tots=peopleTotals().filter(t=>norm(t.nombre).includes(q));
+  box.innerHTML=tots.map(totalCard).join('') + (hits.length>1||tots.length?'<div class="mut" style="margin:4px 2px 8px">Estadías:</div>':'') + hits.map(({r,p})=>{ const n=pNights(p).length, until=canStayUntil(r,p), B=p.bed&&BEDS[p.bed];
     return `<div class="card res" style="border-left-color:${color(r.responsable)}">
       <div class="who">${esc(p.nombre)}</div>
       <div class="kv"><span>Llega</span><b>${fmtD(dLocal(p.inD))}</b></div>
