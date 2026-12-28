@@ -497,7 +497,7 @@ function renderForm(){
   if(!f.personas.length) h+=`<p class="mut">Agrega a cada persona que va: su nombre, sus fechas y dónde duerme.</p>`;
   f.personas.forEach((p,i)=>{
     h+=`<div class="pcard"><div><b>${esc(p.nombre)}</b><div class="mut" style="font-size:13px">${fmtN(p.inD)} → ${fmtN(p.outD)} · ${pNights(p).length} noches · ${p.bed?esc(BEDS[p.bed].house.name+' · '+BEDS[p.bed].room.name+' · '+BEDS[p.bed].label):'Colchón extra ('+(p.extra==='c'?'Casa Chica':'Casa Grande')+')'}</div></div>
-      <div style="text-align:right"><b>${clp(pCost(p))}</b><div><button class="lnk" onclick="editPerson(${i})">editar</button> · <button class="lnk" onclick="delPerson(${i})">quitar</button></div></div></div>`;
+      <div style="text-align:right"><b>${clp(pCost(p))}</b><div style="display:flex;gap:6px;justify-content:flex-end;margin-top:4px"><button class="btn sec sm" onclick="editPerson(${i})">Editar</button><button class="btn dan sm" onclick="askDelPerson(${i})">Quitar</button></div></div></div>`;
   });
   h+=`<button class="btn" style="width:100%;margin-top:10px" onclick="addPerson()">＋ Agregar persona</button></div>`;
   if(f.personas.length){
@@ -513,6 +513,10 @@ function renderForm(){
   app.innerHTML=h;
 }
 function delPerson(i){ state.edit.personas.splice(i,1); keepScroll(renderForm); }
+function askDelPerson(i){ const p=state.edit.personas[i];
+  const m=document.createElement('div'); m.className='modal';
+  m.innerHTML=`<div class="card"><p>¿Quitar a <b>${esc(p.nombre)}</b> (${fmtN(p.inD)} → ${fmtN(p.outD)}) de este grupo?</p><p class="mut" style="font-size:13px">Después aprieta <b>Guardar reserva</b> para que quede guardado.</p><div class="row"><button class="btn sec">Cancelar</button><button class="btn dan">Quitar</button></div></div>`;
+  document.body.appendChild(m); const bs=m.querySelectorAll('button'); bs[0].onclick=()=>m.remove(); bs[1].onclick=()=>{ m.remove(); delPerson(i); }; }
 function addPerson(){
   const f=state.edit, last=f.personas[f.personas.length-1];
   f.cur={idx:-1, step:1, nombre:'', inD:'', inT:last?last.inT:DEF_IN, outD:'', outT:last?last.outT:DEF_OUT, house:last?(last.bed?last.bed[0]:last.extra):null, bed:null, extra:null};
