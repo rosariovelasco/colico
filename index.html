@@ -385,7 +385,7 @@ function renderForm(){
   } else if(ok){
     const cnt={}; HOUSES.forEach(hs=>cnt[hs.id]=Object.keys(f.camas).filter(id=>id.startsWith(hs.id+'-')).length+' camas');
     h+=`<div class="stickyN">${houseTabs(cnt)}</div>
-      <p class="mut" style="margin:0 2px 8px">Toca las camas que van a usar. Cada persona queda con todas las noches del grupo; si alguien llega después o se va antes, desmárcale esas noches.</p>`;
+      <p class="mut" style="margin:0 2px 8px">Toca las camas que van a usar. Cada persona parte con <b>todas las noches marcadas</b> (✓ en verde = duerme esa noche). Si alguien llega después o se va antes, toca esas noches para quitarlas.</p>`;
     HOUSES.filter(hs=>hs.id===state.house).forEach(hs=>{
       h+=`<div class="card"><h3>${hs.name}</h3>`;
       hs.rooms.forEach(r=>{
@@ -403,9 +403,10 @@ function renderForm(){
           h+=`<div class="bedbox"><div class="bedbox-h">${B.label}</div>`;
           f.camas[id].forEach((s,i)=>{
             h+=`<div class="slot"><div class="row" style="align-items:center"><input placeholder="¿Quién duerme? (opcional)" value="${esc(s.n)}" oninput="setName('${id}',${i},this.value)"><button class="x" onclick="delSlot('${id}',${i})" title="Quitar">✕</button></div>
+              <div class="mut" style="font-size:12px;margin-top:6px">Noches que duerme aquí (toca para quitar o poner):</div>
               <div class="nchips">${ns.map(d=>{ const o=occ(id,d,f.id), on=!!s.d[d];
-                if(o) return `<span class="nc dis" title="Ocupada por ${esc(o.r.responsable)}">${fmtN(d)}</span>`;
-                return `<span class="nc ${on?'on':''}" onclick="togNight('${id}',${i},'${d}')">${fmtN(d)}</span>`; }).join('')}</div></div>`;
+                if(o) return `<span class="nc dis" title="Ocupada por ${esc(o.r.responsable)}">${fmtN(d)} · ocupada</span>`;
+                return `<span class="nc ${on?'on':''}" onclick="togNight('${id}',${i},'${d}')">${on?'✓ ':''}${fmtN(d)}</span>`; }).join('')}</div></div>`;
           });
           h+=`<button class="btn sec sm" style="margin-top:6px" onclick="addSlot('${id}')">+ ${B.type==='mat'?'Otra persona':'Cambio de persona'} en esta cama</button></div>`;
         });
