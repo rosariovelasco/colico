@@ -228,7 +228,7 @@ const dLocal = s=> new Date(s+'T00:00');
 function nightsBetween(a,b){ const out=[]; let d=dLocal(ymd(a)); const end=dLocal(ymd(b)); while(d<end){ out.push(ymd(d)); d=addDays(d,1); } return out; }
 const fmtD = d=> new Date(d).toLocaleDateString('es-CL',{weekday:'short',day:'numeric',month:'short'});
 const fmtN = s=> dLocal(s).toLocaleDateString('es-CL',{weekday:'short',day:'numeric'});
-const fmtDT = d=> fmtD(d)+' '+hm(d);
+const fmtDT = d=> fmtD(d);
 const esc = s=> String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function bedName(id){ const b=BEDS[id]; return b?`${b.house.name} · ${b.room.name} · ${b.label}`:id }
 function color(s){ let h=0; for(const c of (s||'')) h=(h*31+c.charCodeAt(0))%360; return `hsl(${h},55%,45%)` }
@@ -510,7 +510,6 @@ function renderPicker(){
     <div class="pgrid">${['L','M','M','J','V','S','D'].map(x=>`<div class="dow">${x}</div>`).join('')}${cells}</div>
     <div class="mut" style="font-size:12px;margin-top:6px">G / C = camas libres esa noche en Casa Grande / Casa Chica.</div>
     <div class="pk-msg">${msg}</div>
-    <div class="row"><div><label>Hora llegada</label><input type="time" value="${PK.inT}" onchange="PK.inT=this.value"></div><div><label>Hora salida</label><input type="time" value="${PK.outT}" onchange="PK.outT=this.value"></div></div>
     <div class="row" style="margin-top:12px"><button class="btn sec" onclick="${isPerson?'goStep(1)':'closePicker()'}">${isPerson?'‹ Volver':'Cancelar'}</button><button class="btn" ${PK.a&&PK.b?'':'disabled style="opacity:.4"'} onclick="pkOk()">${isPerson?'Siguiente':'Listo'}</button></div>`;
 }
 function pkOk(){
