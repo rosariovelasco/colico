@@ -318,7 +318,6 @@ function renderList(){
   const list=RES.filter(r=>state.showPast || new Date(r.check_out)>=now).sort((a,b)=>new Date(a.check_in)-new Date(b.check_in));
   let h=`<div class="search"><input id="q" type="search" placeholder="🔍 Buscar persona (ej: Salva)" value="${esc(state.q||'')}" oninput="state.q=this.value;renderSearch()"></div><div id="qres"></div><div id="lst">
   <div class="filters"><button class="btn sm ${state.showPast?'sec':''}" onclick="state.showPast=false;render()">Próximas</button><button class="btn sm ${state.showPast?'':'sec'}" onclick="state.showPast=true;render()">Todas</button></div>`;
-  h+=quincenaCard();
   if(!list.length) h+=`<div class="card mut">No hay reservas${state.showPast?'':' próximas'}. Toca <b>＋ Reservar</b> para crear la primera.</div>`;
   const pend=list.filter(r=>pendiente(r)>0);
   if(pend.length) h+=`<div class="card"><b>Cuotas pendientes: ${clp(pend.reduce((s,r)=>s+pendiente(r),0))}</b><div class="mut">${pend.map(r=>`${esc(r.responsable)} ${clp(pendiente(r))}`).join(' · ')}</div></div>`;
@@ -423,7 +422,7 @@ function renderSearch(){
       <div class="kv"><span>Se va</span><b>${fmtD(dLocal(p.outD))}</b></div>
       <div class="kv"><span>Noches</span><b>${n} · ${clp(pCost(p))} ${isPaid(r,p)?'<span style="color:var(--pri)">✓ pagado</span>':'<span style="color:var(--warn)">pendiente</span>'}</b></div>
       <div class="kv"><span>Duerme en</span><b>${B?esc(B.house.name+' · '+B.room.name+' · '+B.label):'Colchón extra'}</b></div>
-      <div class="kv"><span>Grupo</span><b>${esc(r.responsable)}</b></div>
+      <div class="kv"><span>Responsables</span><b>${esc(r.responsable)}</b></div>
       ${until?`<div class="hint">${until===p.outD?'Su cama está tomada desde el día que se va, así que no puede alargar en la misma cama.':(until>=ymd(addDays(dLocal(p.outD),60))?'Nadie tiene reservada su cama después: puede alargar su estadía en la misma cama.':`Puede quedarse en la misma cama hasta el <b>${fmtD(dLocal(until))}</b> (ese día llega otra persona).`)}</div>`:''}
       <div class="acts"><button class="btn sec sm" onclick="showSum('${r.id}')">Ver su grupo</button></div></div>`; }).join('');
 }
@@ -465,12 +464,13 @@ function renderSummary(){
 // ---------- FORMULARIO DEL GRUPO ----------
 function blank(){
   let me=''; try{ me=localStorage.getItem('colico_me')||'' }catch(e){}
-  return {id:null,tipo:'reserva',responsable:me,personas:[],extras:{cuna:false,mascotas:''},notas:'',cur:null,
+  return {id:null,tipo:'reserva',responsable:'',resps:[me,'',''],personas:[],extras:{cuna:false,mascotas:''},notas:'',cur:null,
           blk:{inD:'',inT:DEF_IN,outD:'',outT:DEF_OUT,casas:{g:true,c:true}}};
 }
 function editRes(id){
   const r=RES.find(x=>x.id===id), blk=isBlk(r);
   const e=blank(); e.id=r.id; e.responsable=r.responsable; e.notas=r.notas||'';
+  const rs=(r.extras&&r.extras.responsables)||String(r.responsable||'').split(/\s*[,·]\s*/); e.resps=[rs[0]||'',rs[1]||'',rs[2]||''];
   if(blk){ e.tipo='bloqueo'; const casas={g:false,c:false}; blkHouses(r).forEach(x=>casas[x.id]=true); e.blk={inD:ymd(r.check_in),inT:hm(r.check_in),outD:ymd(r.check_out),outT:hm(r.check_out),casas}; }
   else { e.personas=getPersonas(r).map(p=>({...p})); e.personas=e.personas.map(p=>({...p,pagado:isPaid(r,p)})); e.extras={cuna:!!r.extras.cuna,mascotas:r.extras.mascotas||'',pagado:false}; }
   state.edit=e; state.tab='new'; render();
@@ -480,7 +480,10 @@ function renderForm(){
   if(f.cur) return renderPersonStep();
   const blk=f.tipo==='bloqueo';
   let h=`<div class="card">${f.id?'':`<div class="filters"><button class="btn sm ${blk?'sec':''}" onclick="state.edit.tipo='reserva';renderForm()">Reserva familiar</button><button class="btn sm ${blk?'':'sec'}" onclick="state.edit.tipo='bloqueo';renderForm()">🔒 Bloquear fechas</button></div>`}
-    <label>${blk?'Motivo':'Nombre del grupo (quién reserva)'}</label><input id="fResp" value="${esc(f.responsable)}" placeholder="${blk?'Ej: Arriendo':'Ej: Familia Izquierdo'}" oninput="state.edit.responsable=this.value"></div>`;
+    ${blk?`<label>Motivo</label><input id="fResp" value="${esc(f.responsable)}" placeholder="Ej: Arriendo" oninput="state.edit.responsable=this.value">`
+      :`<label>Responsables de la quincena (quienes reservan, hasta 3)</label>
+        ${[0,1,2].map(k=>`<input ${k===0?'id="fResp"':''} style="margin-top:${k?6:0}px" value="${esc(f.resps[k]||'')}" placeholder="${k===0?'Responsable 1':'Responsable '+(k+1)+' (opcional)'}" oninput="state.edit.resps[${k}]=this.value">`).join('')}
+        <div class="mut" style="font-size:12px;margin-top:6px">No es quien paga: cada persona paga lo suyo.</div>`}</div>`;
   if(blk){
     const b=f.blk, ok=b.inD&&b.outD;
     h+=`<div class="card"><h3>Fechas</h3><button class="datebtn" onclick="openPick('blk')">${ok?`<b>${fmtD(dLocal(b.inD))}</b> → <b>${fmtD(dLocal(b.outD))}</b> · cambiar`:'📅 Elegir fechas'}</button>
@@ -657,7 +660,8 @@ function pkOk(){
 async function submitForm(){
   const f=state.edit, errEl=document.getElementById('fErr'); if(errEl) errEl.textContent=''; const err={set textContent(m){ if(errEl) errEl.textContent=m; else showMsg(m); }};
   const blk=f.tipo==='bloqueo';
-  if(!f.responsable.trim()) return err.textContent=blk?'Falta el motivo.':'Falta el responsable.';
+  if(!blk){ const names=f.resps.map(x=>(x||'').trim()).filter(Boolean).slice(0,3); f.responsable=names.join(', '); f.extras.responsables=names; }
+  if(!f.responsable.trim()) return err.textContent=blk?'Falta el motivo.':'Falta al menos un responsable de la quincena.';
   let r;
   if(blk){
     const b=f.blk; if(!b.inD||!b.outD) return err.textContent='Elige las fechas.';
@@ -674,7 +678,7 @@ async function submitForm(){
   }
   try{
     await saveRes(r);
-    if(!blk) try{localStorage.setItem('colico_me',r.responsable)}catch(e){}
+    if(!blk) try{localStorage.setItem('colico_me',(f.extras.responsables||[])[0]||'')}catch(e){}
     state.edit=null;
     await load();
     if(!blk){ const saved = RES.find(x=>x.id===r.id);
