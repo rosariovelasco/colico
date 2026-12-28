@@ -79,6 +79,28 @@ h4{margin:12px 0 6px;font-size:14px;color:var(--pri)}
 .stickyN{position:sticky;top:62px;z-index:4;background:var(--bg);padding:8px 0 0;margin-bottom:4px}
 .bed.part{border-style:dashed}
 .nsum{font-size:13px;display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid var(--line)}
+.datebtn{width:100%;text-align:left;border:1.5px solid var(--pri);background:var(--pri2);color:var(--ink);border-radius:12px;padding:12px;font-size:15px;line-height:1.4}
+.bedbox{background:#f8f6f1;border-radius:12px;padding:10px;margin-top:8px}
+.bedbox-h{font-weight:600;font-size:13px;color:var(--pri);margin-bottom:4px}
+.slot{padding:6px 0;border-top:1px dashed var(--line)}.slot:first-of-type{border-top:0}
+.slot input{padding:8px;font-size:15px}
+.x{flex:none!important;width:40px;height:40px;border:0;border-radius:10px;background:#eee;font-size:16px}
+.nchips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.nc{border:1.5px solid var(--line);border-radius:16px;padding:6px 10px;font-size:13px;background:#fff;cursor:pointer;user-select:none}
+.nc.on{background:var(--pri);border-color:var(--pri);color:#fff}
+.nc.dis{background:var(--occ);color:#aaa;text-decoration:line-through;cursor:not-allowed}
+.pk{position:fixed;inset:0;background:var(--bg);z-index:30;overflow:auto;padding:14px 12px calc(14px + env(safe-area-inset-bottom))}
+.pk-in{max-width:620px;margin:0 auto}
+.pgrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.pd{background:#fff;border-radius:10px;min-height:64px;padding:6px 4px;text-align:center;cursor:pointer;border:2px solid transparent}
+.pd .n{font-weight:700;font-size:17px}
+.pd .fr{font-size:10px;color:var(--mut);display:flex;flex-direction:column;margin-top:2px}
+.pd .fr .zero{color:var(--warn);font-weight:600}
+.pd .tag{font-size:10px;font-weight:700;margin-top:4px}
+.pd.out{opacity:.35}.pd.past{opacity:.4}
+.pd.in{background:var(--pri2)}
+.pd.a,.pd.b{background:var(--pri);color:#fff}.pd.a .fr,.pd.b .fr{color:#fff}
+.pk-msg{margin:12px 0 4px;font-size:16px;text-align:center}
 </style>
 </head>
 <body>
@@ -86,8 +108,7 @@ h4{margin:12px 0 6px;font-size:14px;color:var(--pri)}
 <div id="banner" class="banner hidden"></div>
 <main id="app"></main>
 <nav>
-  <button data-t="cal" class="on"><b>📅</b>Calendario</button>
-  <button data-t="list"><b>📋</b>Reservas</button>
+  <button data-t="list" class="on"><b>📋</b>Reservas</button>
   <button data-t="new"><b>＋</b>Reservar</button>
 </nav>
 
@@ -132,7 +153,7 @@ const bedsOf = hid => Object.values(BEDS).filter(b=>b.house.id===hid);
 // Reserva: {id, responsable, check_in, check_out, camas:[{bed, noches:{'2026-12-04':['Ana','Pedro'], ...}}], extras, notas}
 let LOCAL = false;
 let RES = [];
-const state = {house:'g', tab:'cal', month:startOfMonth(new Date()), day:null, edit:null, showPast:false};
+const state = {house:'g', tab:'list', month:startOfMonth(new Date()), day:null, edit:null, showPast:false};
 
 async function rpc(name,args){
   const r = await fetch(`${SB_URL}/rest/v1/rpc/${name}`,{method:'POST',headers:{apikey:SB_KEY,Authorization:'Bearer '+SB_KEY,'Content-Type':'application/json'},body:JSON.stringify(args)});
@@ -196,7 +217,7 @@ function color(s){ let h=0; for(const c of (s||'')) h=(h*31+c.charCodeAt(0))%360
 const isBlk = r=> (r.extras||{}).tipo==='bloqueo';
 const clp = n=> '$'+Math.round(n).toLocaleString('es-CL');
 // personas en una cama: nombres escritos; si no hay nombres, matrimonial=2, individual=1
-const pn = (arr,bedId)=>{ const n=(arr||[]).filter(Boolean).length; return n || (BEDS[bedId]&&BEDS[bedId].type==='mat'?2:1); };
+const pn = (arr,bedId)=>{ const n=(arr||[]).filter(Boolean).length; return n || (arr&&arr.length) || (BEDS[bedId]&&BEDS[bedId].type==='mat'?2:1); };
 function personNights(r){ if(isBlk(r)) return 0; const n=nightsBetween(r.check_in,r.check_out).length;
   return r.camas.reduce((s,c)=>s+Object.values(c.noches).reduce((t,a)=>t+pn(a,c.bed),0),0) + (+r.extras.colchones||0)*n; }
 const cuota = r=> personNights(r)*CUOTA;
@@ -320,40 +341,39 @@ function renderList(){
 }
 
 // ================== FORM ==================
-// f.camas = {bedId: {night:[names]}} ; f.night = 'all' | 'YYYY-MM-DD'
+// f.camas = {bedId: [ {n:'nombre', d:{'YYYY-MM-DD':true}} ]}   (una entrada por persona en esa cama)
+const cap = id=> BEDS[id].type==='mat'?2:1;
 function blank(day){
-  const d=day?dLocal(day):new Date();
-  return {id:null,tipo:'reserva',casas:{g:true,c:true},responsable:localStorage.getItem('colico_me')||'',inD:ymd(d),inT:DEF_IN,outD:ymd(addDays(d,2)),outT:DEF_OUT,camas:{},night:'all',extras:{colchones:0,cuna:false,mascotas:''},notas:''};
+  return {id:null,tipo:'reserva',casas:{g:true,c:true},responsable:(()=>{try{return localStorage.getItem('colico_me')||''}catch(e){return ''}})(),
+    inD:day||'',inT:DEF_IN,outD:day?ymd(addDays(dLocal(day),2)):'',outT:DEF_OUT,camas:{},extras:{colchones:0,cuna:false,mascotas:''},notas:''};
 }
 function newFrom(day){ state.edit=blank(day); state.tab='new'; render(); }
+function fromNoches(noches){ // {d:[names]} -> slots
+  const named={}, anon=[];
+  Object.entries(noches).forEach(([d,arr])=>{ let k=0; const a=(arr&&arr.length)?arr:['']; a.forEach(n=>{ n=(n||'').trim();
+    if(n){ (named[n]=named[n]||{}) [d]=true; } else { (anon[k]=anon[k]||{})[d]=true; k++; } }); });
+  return [...Object.entries(named).map(([n,d])=>({n,d})), ...anon.filter(Boolean).map(d=>({n:'',d}))];
+}
+function toNoches(slots){ const o={}; slots.forEach(s=>Object.keys(s.d).forEach(d=>{ if(s.d[d]) (o[d]=o[d]||[]).push((s.n||'').trim()); })); return o; }
 function editRes(id){
   const r=RES.find(x=>x.id===id); const blk=isBlk(r), casas={}; if(blk) blkHouses(r).forEach(x=>casas[x.id]=true);
-  const camas={}; r.camas.forEach(c=>{ camas[c.bed]={}; Object.entries(c.noches).forEach(([d,a])=>camas[c.bed][d]=[...a]); });
-  state.edit={id:r.id,tipo:blk?'bloqueo':'reserva',casas,responsable:r.responsable,inD:ymd(r.check_in),inT:hm(r.check_in),outD:ymd(r.check_out),outT:hm(r.check_out),camas,night:'all',extras:{colchones:0,cuna:false,mascotas:'',...r.extras},notas:r.notas||''};
+  const camas={}; if(!blk) r.camas.forEach(c=>camas[c.bed]=fromNoches(c.noches));
+  state.edit={id:r.id,tipo:blk?'bloqueo':'reserva',casas,responsable:r.responsable,inD:ymd(r.check_in),inT:hm(r.check_in),outD:ymd(r.check_out),outT:hm(r.check_out),camas,extras:{colchones:0,cuna:false,mascotas:'',...r.extras},notas:r.notas||''};
   state.tab='new'; render();
 }
-function period(f){ const a=new Date(`${f.inD}T${f.inT||'00:00'}`), b=new Date(`${f.outD}T${f.outT||'00:00'}`); const ns=f.inD&&f.outD?nightsBetween(a,b):[]; return {a,b,ns,ok:b>a&&ns.length>0}; }
+function period(f){ if(!f.inD||!f.outD) return {ns:[],ok:false}; const a=new Date(`${f.inD}T${f.inT||'00:00'}`), b=new Date(`${f.outD}T${f.outT||'00:00'}`); const ns=nightsBetween(a,b); return {a,b,ns,ok:b>a&&ns.length>0}; }
 const fNights = ()=> period(state.edit).ns;
-
-function bedView(id){ // estado de una cama en la vista actual del formulario
-  const f=state.edit, ns=fNights(), mine=f.camas[id]||{};
-  if(f.night!=='all'){ const o=occ(id,f.night,f.id); return {occ:o, sel:!!mine[f.night], names:mine[f.night]||[]}; }
-  const busy=ns.filter(d=>occ(id,d,f.id)), selN=ns.filter(d=>mine[d]);
-  const keys=selN.map(d=>JSON.stringify((mine[d]||[]).filter(Boolean)));
-  const same=keys.length&&keys.every(k=>k===keys[0]);
-  return {allBusy:busy.length===ns.length, busy, selN, sel:selN.length>0, names: same?mine[selN[0]]:[], mixed:!same&&selN.length>0, free:ns.length-busy.length, total:ns.length,
-          firstOcc: busy.length?occ(id,busy[0],f.id):null};
-}
+function usedOn(id,d,except){ return (state.edit.camas[id]||[]).filter((s,i)=>i!==except&&s.d[d]).length; }
+function freeNights(id){ return fNights().filter(d=>!occ(id,d,state.edit.id)); }
 
 function renderForm(){
   const f=state.edit||(state.edit=blank());
-  const {a,b,ns,ok}=period(f), blk=f.tipo==='bloqueo';
-  let h=`<div class="card">${f.id?'':`<div class="filters"><button class="btn sm ${blk?'sec':''}" onclick="setF('tipo','reserva')">Reserva familiar</button><button class="btn sm ${blk?'':'sec'}" onclick="setF('tipo','bloqueo')">🔒 Bloquear fechas</button></div>`}
+  const {ns,ok}=period(f), blk=f.tipo==='bloqueo';
+  let h=`<div class="card">${f.id?'':`<div class="filters"><button class="btn sm ${blk?'sec':''}" onclick="setTipo('reserva')">Reserva familiar</button><button class="btn sm ${blk?'':'sec'}" onclick="setTipo('bloqueo')">🔒 Bloquear fechas</button></div>`}
    <h3>${blk?(f.id?'Editar bloqueo':'Bloquear fechas'):(f.id?'Editar reserva':'Nueva reserva')}</h3>
    <label>${blk?'Motivo':'Responsable del grupo'}</label><input id="fResp" value="${esc(f.responsable)}" placeholder="${blk?'Ej: Arriendo':'Ej: Rosario'}" oninput="state.edit.responsable=this.value">
-   <div class="row"><div><label>Llegada</label><input type="date" value="${f.inD}" onchange="setF('inD',this.value)"></div><div><label>Hora</label><input type="time" value="${f.inT}" onchange="setF('inT',this.value)"></div></div>
-   <div class="row"><div><label>Salida</label><input type="date" value="${f.outD}" onchange="setF('outD',this.value)"></div><div><label>Hora</label><input type="time" value="${f.outT}" onchange="setF('outT',this.value)"></div></div>
-   ${ok?`<div class="mut" style="margin-top:6px">${ns.length} noche${ns.length>1?'s':''}</div>`:`<div class="err">La salida tiene que ser al menos un día después de la llegada.</div>`}
+   <label>Fechas ${blk?'':'del grupo'}</label>
+   <button class="datebtn" onclick="openPicker()">${ok?`<b>${fmtD(dLocal(f.inD))} ${f.inT}</b> → <b>${fmtD(dLocal(f.outD))} ${f.outT}</b><span class="mut"> · ${ns.length} noche${ns.length>1?'s':''} · cambiar</span>`:'📅 Elegir llegada y salida'}</button>
   </div>`;
   if(ok && blk){
     h+=`<div class="card"><h3>¿Qué casa?</h3>${HOUSES.map(hs=>{
@@ -363,45 +383,37 @@ function renderForm(){
       <div id="fErr" class="err"></div></div>
       <div class="sum"><span>🔒 Bloqueo · ${ns.length} noches</span><span>${f.id?`<button class="btn sec sm" onclick="state.edit=null;state.tab='list';render()">Cancelar</button> `:''}<button class="btn sm" style="background:#fff;color:var(--ink)" onclick="submitForm()">Guardar</button></span></div>`;
   } else if(ok){
-    if(f.night!=='all' && !ns.includes(f.night)) f.night='all';
     const cnt={}; HOUSES.forEach(hs=>cnt[hs.id]=Object.keys(f.camas).filter(id=>id.startsWith(hs.id+'-')).length+' camas');
-    h+=`<div class="stickyN">${houseTabs(cnt)}<div class="nights">
-      <button class="${f.night==='all'?'on':''}" onclick="setNight('all')">Todas las noches</button>
-      ${ns.map(d=>`<button class="${f.night===d?'on':''}" onclick="setNight('${d}')">${fmtN(d)}</button>`).join('')}</div>
-      <div class="mut" style="font-size:12px">${f.night==='all'?'Lo que marques aquí se aplica a todas las noches. Si alguien cambia, elige la noche específica.':'Editando solo la noche del '+fmtD(dLocal(f.night))+'.'}</div></div>`;
+    h+=`<div class="stickyN">${houseTabs(cnt)}</div>
+      <p class="mut" style="margin:0 2px 8px">Toca las camas que van a usar. Cada persona queda con todas las noches del grupo; si alguien llega después o se va antes, desmárcale esas noches.</p>`;
     HOUSES.filter(hs=>hs.id===state.house).forEach(hs=>{
       h+=`<div class="card"><h3>${hs.name}</h3>`;
       hs.rooms.forEach(r=>{
-        const ids=r.beds.map((t,i)=>`${hs.id}-${r.id}-${i+1}`), views=ids.map(bedView);
-        const avail=ids.filter((id,i)=>f.night==='all'?!views[i].allBusy:!views[i].occ);
-        const allSel=avail.length&&avail.every(id=>bedView(id).sel);
-        h+=`<div class="room"><div class="room-h"><span>${r.name} <small>${r.beds.includes('mat')?'matrimonial':r.beds.length+' individuales'}</small></span>
-          ${avail.length>1?`<button class="btn sec sm" onclick="selRoom('${hs.id}','${r.id}',${!allSel})">${allSel?'Quitar':'Toda la pieza'}</button>`:''}</div><div class="beds">`;
-        ids.forEach((id,i)=>{
-          const v=views[i], B=BEDS[id];
-          if(f.night!=='all'){
-            if(v.occ) h+=`<div class="bed occ">${B.label}<span class="t">${esc(v.occ.names.filter(Boolean)[0]||v.occ.r.responsable)}</span></div>`;
-            else h+=`<div class="bed ${v.sel?'sel':''}" onclick="togBed('${id}')">${v.sel?'✓ ':''}${B.label}<span class="t">${v.sel?esc(v.names.filter(Boolean).join(' y ')||'sin nombre'):(B.type==='mat'?'2 personas':'1 persona')}</span></div>`;
-          } else {
-            if(v.allBusy) h+=`<div class="bed occ">${B.label}<span class="t">${esc(v.firstOcc.names.filter(Boolean)[0]||v.firstOcc.r.responsable)}</span></div>`;
-            else { const sub = v.sel ? (v.selN.length<v.total?`${v.selN.length} de ${v.total} noches`:(v.mixed?'cambia por noche':'todas las noches'))
-                                     : (v.busy.length?`libre ${v.free} de ${v.total} noches`:(B.type==='mat'?'2 personas':'1 persona'));
-              h+=`<div class="bed ${v.sel?'sel':''} ${v.busy.length&&!v.sel?'part':''}" onclick="togBed('${id}')">${v.sel?'✓ ':''}${B.label}<span class="t">${sub}</span></div>`; }
-          }
+        const ids=r.beds.map((t,i)=>`${hs.id}-${r.id}-${i+1}`);
+        h+=`<div class="room"><div class="room-h"><span>${r.name} <small>${r.beds.includes('mat')?'matrimonial':r.beds.length+' individuales'}</small></span></div><div class="beds">`;
+        ids.forEach(id=>{
+          const B=BEDS[id], sel=!!f.camas[id], free=freeNights(id).length;
+          if(!sel && !free){ const o=occ(id,ns[0],f.id)||ns.map(d=>occ(id,d,f.id)).find(Boolean); h+=`<div class="bed occ">${B.label}<span class="t">${esc((o.names||[]).filter(Boolean)[0]||o.r.responsable)}</span></div>`; return; }
+          const sub= sel ? 'elegida' : (free<ns.length?`libre ${free} de ${ns.length} noches`:(B.type==='mat'?'2 personas':'1 persona'));
+          h+=`<div class="bed ${sel?'sel':''} ${!sel&&free<ns.length?'part':''}" onclick="togBed('${id}')">${sel?'✓ ':''}${B.label}<span class="t">${sub}</span></div>`;
         });
         h+=`</div>`;
-        const selIds=ids.filter((id,i)=>views[i].sel && (f.night==='all'||true));
-        if(selIds.length) h+=`<div class="namebox">${selIds.map(id=>{
-          const B=BEDS[id], v=bedView(id), n=v.names||[], ph=v.mixed?'distinto por noche':'';
-          const inp=(k,lbl)=>`<input placeholder="${ph||lbl}" value="${esc(n[k]||'')}" oninput="setName('${id}',${k},this.value)">`;
-          return B.type==='mat' ? `<div class="row">${inp(0,B.label+': nombre 1')}${inp(1,'nombre 2')}</div>` : inp(0,`${B.label}: ¿quién duerme?`);
-        }).join('')}</div>`;
+        ids.filter(id=>f.camas[id]).forEach(id=>{
+          const B=BEDS[id];
+          h+=`<div class="bedbox"><div class="bedbox-h">${B.label}</div>`;
+          f.camas[id].forEach((s,i)=>{
+            h+=`<div class="slot"><div class="row" style="align-items:center"><input placeholder="¿Quién duerme? (opcional)" value="${esc(s.n)}" oninput="setName('${id}',${i},this.value)"><button class="x" onclick="delSlot('${id}',${i})" title="Quitar">✕</button></div>
+              <div class="nchips">${ns.map(d=>{ const o=occ(id,d,f.id), on=!!s.d[d];
+                if(o) return `<span class="nc dis" title="Ocupada por ${esc(o.r.responsable)}">${fmtN(d)}</span>`;
+                return `<span class="nc ${on?'on':''}" onclick="togNight('${id}',${i},'${d}')">${fmtN(d)}</span>`; }).join('')}</div></div>`;
+          });
+          h+=`<button class="btn sec sm" style="margin-top:6px" onclick="addSlot('${id}')">+ ${B.type==='mat'?'Otra persona':'Cambio de persona'} en esta cama</button></div>`;
+        });
         h+=`</div>`;
       });
       h+=`</div>`;
     });
-    // resumen por noche
-    h+=`<div class="card"><h3>Resumen por noche</h3>${ns.map(d=>{ let c=0,p=0; Object.entries(f.camas).forEach(([id,o])=>{ if(o[d]){c++;p+=pn(o[d],id);} });
+    h+=`<div class="card"><h3>Resumen por noche</h3>${ns.map(d=>{ let c=0,p=0; Object.entries(f.camas).forEach(([id,sl])=>{ const arr=toNoches(sl)[d]; if(arr){c++;p+=pn(arr,id);} });
       return `<div class="nsum"><span>${fmtN(d)}</span><span>${c} camas · ${p+(+f.extras.colchones||0)} pers.</span></div>`; }).join('')}</div>`;
     const ex=f.extras;
     h+=`<div class="card"><h3>Extras</h3>
@@ -416,57 +428,104 @@ function renderForm(){
   app.innerHTML=h+(ok?'<div style="height:70px"></div>':'');
   updSum();
 }
-function formAsRes(){ const f=state.edit,{a,b}=period(f); return {check_in:a,check_out:b,extras:f.extras,camas:Object.entries(f.camas).map(([bed,noches])=>({bed,noches}))}; }
+function formAsRes(){ const f=state.edit,{a,b}=period(f); return {check_in:a,check_out:b,extras:f.extras,camas:Object.entries(f.camas).map(([bed,sl])=>({bed,noches:toNoches(sl)})).filter(c=>Object.keys(c.noches).length)}; }
 function updSum(){ const el=document.getElementById('sumTxt'); if(!el) return; const r=formAsRes();
   el.textContent=`${r.camas.length} cama${r.camas.length===1?'':'s'} · ${clp(personNights(r)*CUOTA)}`; }
 
-function setF(k,v){
+function setTipo(t){ state.edit.tipo=t; renderForm(); }
+function applyDates(inD,outD,inT,outT){
   const f=state.edit, old=fNights();
-  f[k]=v;
-  const {ns,ok}=period(f);
-  if(ok){
-    Object.keys(f.camas).forEach(id=>{
-      const o=f.camas[id], had=old.length&&old.every(d=>o[d]), last=old.length?o[old[old.length-1]]:null;
-      Object.keys(o).forEach(d=>{ if(!ns.includes(d)||occ(id,d,f.id)) delete o[d]; });
-      if(had) ns.forEach(d=>{ if(!o[d]&&!occ(id,d,f.id)) o[d]=[...(last||[])]; }); // extender camas que tenían todas las noches
-      if(!Object.keys(o).length) delete f.camas[id];
+  Object.assign(f,{inD,outD,inT,outT});
+  const ns=fNights();
+  Object.keys(f.camas).forEach(id=>{
+    f.camas[id].forEach(s=>{
+      const had=old.length&&old.every(d=>s.d[d]);
+      Object.keys(s.d).forEach(d=>{ if(!ns.includes(d)) delete s.d[d]; });
+      if(had) ns.forEach(d=>{ if(!s.d[d]) s.d[d]=true; });
+      Object.keys(s.d).forEach(d=>{ if(occ(id,d,f.id)) delete s.d[d]; });
     });
-  }
+    // respetar capacidad por noche
+    ns.forEach(d=>{ let n=0; f.camas[id].forEach(s=>{ if(s.d[d]){ n++; if(n>cap(id)) delete s.d[d]; } }); });
+  });
   renderForm();
 }
-function setNight(n){ state.edit.night=n; keepScroll(renderForm); }
 function togBed(id){
-  const f=state.edit, ns=fNights();
-  if(f.night!=='all'){ const o=f.camas[id]=f.camas[id]||{}; if(o[f.night]) delete o[f.night]; else o[f.night]=[]; if(!Object.keys(o).length) delete f.camas[id]; }
-  else if(f.camas[id]) delete f.camas[id];
-  else { const o={}; ns.forEach(d=>{ if(!occ(id,d,f.id)) o[d]=[]; }); if(Object.keys(o).length) f.camas[id]=o; }
-  keepScroll(renderForm);
-}
-function selRoom(h,r,on){
   const f=state.edit;
-  Object.values(BEDS).filter(x=>x.house.id===h&&x.room.id===r).forEach(x=>{ const sel=bedView(x.id).sel; if(sel!==on){ const v=bedView(x.id); if(on && (f.night==='all'?v.allBusy:v.occ)) return; togBed(x.id); } });
+  if(f.camas[id]) delete f.camas[id];
+  else { const fr=freeNights(id); if(!fr.length) return; const mk=()=>{ const d={}; fr.forEach(x=>d[x]=true); return {n:'',d}; };
+    f.camas[id]= cap(id)===2 ? [mk(),mk()] : [mk()]; }
   keepScroll(renderForm);
 }
-function setName(id,i,v){
-  const f=state.edit, o=f.camas[id]; if(!o) return;
-  const targets = f.night==='all' ? Object.keys(o) : [f.night];
-  targets.forEach(d=>{ if(!o[d]) return; o[d][i]=v; });
-  updSum();
+function addSlot(id){
+  const f=state.edit, d={};
+  freeNights(id).forEach(x=>{ if(usedOn(id,x)<cap(id)) d[x]=true; });
+  f.camas[id].push({n:'',d}); keepScroll(renderForm);
 }
+function delSlot(id,i){ const f=state.edit; f.camas[id].splice(i,1); if(!f.camas[id].length) delete f.camas[id]; keepScroll(renderForm); }
+function togNight(id,i,d){
+  const sl=state.edit.camas[id], s=sl[i];
+  if(s.d[d]) delete s.d[d];
+  else { if(usedOn(id,d,i)>=cap(id)){ // la cama está llena esa noche: se la quito a la otra persona
+      for(let j=sl.length-1;j>=0;j--){ if(j!==i&&sl[j].d[d]){ delete sl[j].d[d]; break; } } }
+    s.d[d]=true; }
+  keepScroll(renderForm);
+}
+function setName(id,i,v){ state.edit.camas[id][i].n=v; updSum(); }
 function keepScroll(fn){ const y=window.scrollY; fn(); window.scrollTo(0,y); }
+
+// ================== CALENDARIO GRANDE (selector de fechas) ==================
+let PK=null;
+function openPicker(){
+  const f=state.edit; const base=f.inD?dLocal(f.inD):new Date();
+  PK={month:startOfMonth(base), a:f.inD||null, b:f.outD||null, inT:f.inT||DEF_IN, outT:f.outT||DEF_OUT};
+  let m=document.getElementById('picker'); if(!m){ m=document.createElement('div'); m.id='picker'; m.className='pk'; document.body.appendChild(m); }
+  renderPicker(); document.body.style.overflow='hidden';
+}
+function closePicker(){ document.getElementById('picker')?.remove(); document.body.style.overflow=''; PK=null; }
+function pkMv(n){ PK.month=new Date(PK.month.getFullYear(),PK.month.getMonth()+n,1); renderPicker(); }
+function pkTap(d){
+  if(!PK.a || PK.b || d<=PK.a){ PK.a=d; PK.b=null; }
+  else PK.b=d;
+  renderPicker();
+}
+function renderPicker(){
+  const m=PK.month, first=addDays(m,-((m.getDay()+6)%7)), today=ymd(new Date()), f=state.edit;
+  const totG=bedsOf('g').length, totC=bedsOf('c').length;
+  let cells='';
+  for(let i=0;i<42;i++){
+    const d=addDays(first,i), key=ymd(d);
+    const fg=bedsOf('g').filter(B=>!occ(B.id,key,f.id)).length, fc=bedsOf('c').filter(B=>!occ(B.id,key,f.id)).length;
+    const inR = PK.a && PK.b && key>=PK.a && key<PK.b, isA=key===PK.a, isB=key===PK.b;
+    const past = key<today;
+    cells+=`<div class="pd ${d.getMonth()!==m.getMonth()?'out':''} ${inR?'in':''} ${isA?'a':''} ${isB?'b':''} ${past?'past':''}" onclick="pkTap('${key}')">
+      <div class="n">${d.getDate()}</div>
+      ${isB?'<div class="tag">salida</div>':isA?'<div class="tag">llegada</div>':`<div class="fr"><span class="${fg?'':'zero'}">G ${fg}</span><span class="${fc?'':'zero'}">C ${fc}</span></div>`}</div>`;
+  }
+  const n = PK.a&&PK.b ? nightsBetween(dLocal(PK.a),dLocal(PK.b)).length : 0;
+  const msg = !PK.a ? 'Toca el día de <b>llegada</b>' : !PK.b ? 'Ahora toca el día de <b>salida</b>' : `<b>${n} noche${n>1?'s':''}</b>: ${fmtD(dLocal(PK.a))} → ${fmtD(dLocal(PK.b))}`;
+  document.getElementById('picker').innerHTML=`<div class="pk-in">
+    <div class="cal-h"><button class="btn sec sm" onclick="pkMv(-1)">‹</button><h2>${(t=>t[0].toUpperCase()+t.slice(1))(m.toLocaleDateString('es-CL',{month:'long',year:'numeric'}))}</h2><button class="btn sec sm" onclick="pkMv(1)">›</button></div>
+    <div class="pgrid">${['L','M','M','J','V','S','D'].map(x=>`<div class="dow">${x}</div>`).join('')}${cells}</div>
+    <div class="mut" style="font-size:12px;margin-top:6px">G / C = camas libres esa noche en Casa Grande / Casa Chica (de ${totG} y ${totC}).</div>
+    <div class="pk-msg">${msg}</div>
+    <div class="row"><div><label>Hora llegada</label><input type="time" value="${PK.inT}" onchange="PK.inT=this.value"></div><div><label>Hora salida</label><input type="time" value="${PK.outT}" onchange="PK.outT=this.value"></div></div>
+    <div class="row" style="margin-top:12px"><button class="btn sec" onclick="closePicker()">Cancelar</button><button class="btn" ${PK.a&&PK.b?'':'disabled style="opacity:.4"'} onclick="pkOk()">Listo</button></div>
+  </div>`;
+}
+function pkOk(){ if(!PK.a||!PK.b) return; const {a,b,inT,outT}=PK; closePicker(); applyDates(a,b,inT,outT); }
 
 async function submitForm(){
   const f=state.edit, err=document.getElementById('fErr'); err.textContent='';
   const {a,b,ns,ok}=period(f), blk=f.tipo==='bloqueo';
   if(!f.responsable.trim()) return err.textContent=blk?'Falta el motivo.':'Falta el responsable.';
-  if(!ok) return err.textContent='Revisa las fechas.';
+  if(!ok) return err.textContent='Elige las fechas.';
   let camas;
   if(blk){
     const hs=HOUSES.filter(h=>f.casas[h.id]); if(!hs.length) return err.textContent='Elige al menos una casa.';
     camas=hs.flatMap(h=>bedsOf(h.id).map(x=>{ const o={}; ns.forEach(d=>o[d]=[]); return {bed:x.id,noches:o}; }));
   } else {
-    camas=Object.entries(f.camas).map(([bed,o])=>{ const n={}; Object.entries(o).forEach(([d,arr])=>{ if(ns.includes(d)) n[d]=arr.map(x=>(x||'').trim()).filter(Boolean); }); return {bed,noches:n}; }).filter(c=>Object.keys(c.noches).length);
-    if(!camas.length) return err.textContent='Selecciona al menos una cama.';
+    camas=formAsRes().camas;
+    if(!camas.length) return err.textContent='Selecciona al menos una cama con alguna noche marcada.';
   }
   const r={id:f.id,responsable:f.responsable.trim(),check_in:a.toISOString(),check_out:b.toISOString(),camas,
     extras:blk?{tipo:'bloqueo'}:{...f.extras,pagado:!!f.extras.pagado},notas:f.notas.trim()};
@@ -476,6 +535,7 @@ async function submitForm(){
     state.edit=null; state.tab='list'; await load();
   }catch(e){ try{ await load(); }catch(_){} const el=document.getElementById('fErr'); if(el){ el.textContent=e.message; el.scrollIntoView({block:'center'}); } }
 }
+
 async function togPaid(id){ const r=RES.find(x=>x.id===id); const n={...r,extras:{...r.extras,pagado:!r.extras.pagado}};
   try{ await saveRes(n); await load(); }catch(e){ showMsg(e.message) } }
 function askDel(id){ const r=RES.find(x=>x.id===id);
@@ -498,7 +558,7 @@ function shareRes(id){
   try{ window.open(url,'_blank') || (location.href=url); }catch(e){ location.href=url; }
 }
 
-document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{ state.tab=b.dataset.t; if(b.dataset.t==='new'&&!state.edit) state.edit=blank(); render(); });
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{ state.tab=b.dataset.t; const isNew=b.dataset.t==='new'&&!state.edit; if(isNew) state.edit=blank(); render(); if(isNew) openPicker(); });
 load();
 </script>
 </body>
