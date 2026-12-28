@@ -352,7 +352,39 @@ function renderList(){
   app.innerHTML=h+'</div>';
   renderSearch();
 }
-const norm = t=> (t||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim();
+const norm = t=> (t||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[.,]/g,' ').replace(/\s+/g,' ').trim();
+// ---------- SOBRENOMBRES ----------
+const NICK = {
+ pili:['pilar'], pily:['pilar'], ale:['alejandra','alejandro'], alejo:['alejandro'], balta:['baltasar','baltazar'], oli:['olivia','oliver'],
+ mili:['milagros'], milita:['milagros'], emi:['emilia','emiliano'], cata:['catalina'], coni:['constanza'], cony:['constanza'], nico:['nicolas'], nacho:['ignacio'],
+ pancho:['francisco'], panchi:['francisca'], fran:['francisca','francisco'], pepe:['jose'], cote:['maria jose','jorge'], jose:['josefa','jose'], jose2:[],
+ seba:['sebastian'], tomi:['tomas'], tom:['tomas'], flo:['florencia'], sofi:['sofia'], vale:['valentina','valeria'], javi:['javiera','javier'],
+ rodri:['rodrigo'], benja:['benjamin'], santi:['santiago'], clemen:['clemente','clementina'], domi:['domingo','dominga'], maca:['macarena'],
+ trini:['trinidad'], isa:['isabel','isabella'], isi:['isidora','isabel'], chabe:['isabel'], cami:['camila'], dani:['daniela','daniel'],
+ gabi:['gabriela','gabriel'], lucho:['luis'], memo:['guillermo'], guille:['guillermo'], gonza:['gonzalo'], mati:['matias','matilde'],
+ maxi:['maximiliano'], max:['maximiliano','maximo'], nati:['natalia'], pato:['patricio','patricia'], rafa:['rafael','rafaela'], rosi:['rosario'],
+ charo:['rosario'], tere:['teresa'], vicho:['vicente'], vicen:['vicente'], fer:['fernanda','fernando'], fena:['fernanda'], agus:['agustin','agustina'],
+ juanjo:['juan jose'], manu:['manuel','manuela'], marti:['martina','martin'], anto:['antonia','antonio'], toño:['antonio'], tono:['antonio'],
+ colo:['colomba'], magda:['magdalena'], male:['magdalena'], caro:['carolina'], pau:['paula','paulina'], fede:['federico'], lolo:['lorenzo'],
+ lore:['lorena'], bea:['beatriz'], susi:['susana'], cris:['cristina','cristobal','cristian'], cristo:['cristobal'], chema:['jose manuel'],
+ joaco:['joaquin'], juani:['juana','juan'], meli:['melisa','amelia'], amalia:['amalia'], rena:['renata'], ago:['agustin'], tito:['alberto'],
+ beto:['alberto','roberto'], quique:['enrique'], kike:['enrique'], paco:['francisco'], chelo:['consuelo','marcelo'], consu:['consuelo'],
+ mane:['manuela','maria elena'], mariajo:['maria jose'], majo:['maria jose'], bruno:['bruno'], lu:['lucia','luciano'], luchi:['lucia'],
+ sole:['soledad'], mila:['camila','milagros'], gaspi:['gaspar'], leo:['leonardo','leonor'], ber:['bernardita','bernardo'], berni:['bernardita'],
+ viole:['violeta'], josefi:['josefina'], fina:['josefina'], jose_:[], pepa:['josefa'], vicky:['victoria'], vicki:['victoria'], vito:['victor']
+};
+const FULL2NICK={}; Object.entries(NICK).forEach(([n,fs])=>fs.forEach(f=>(FULL2NICK[f]=FULL2NICK[f]||[]).push(n)));
+function firstAndRest(n){ const t=norm(n).split(' '); const two=t.slice(0,2).join(' '); if(t.length>1&&(FULL2NICK[two]||NICK[two])) return [two,t.slice(2).join(' ')]; return [t[0]||'',t.slice(1).join(' ')]; }
+function forms(first){ const set=new Set([first]); (NICK[first]||[]).forEach(f=>{ set.add(f); (FULL2NICK[f]||[]).forEach(x=>set.add(x)); }); (FULL2NICK[first]||[]).forEach(x=>set.add(x)); return set; }
+const isNickW = x=> !!NICK[x] && !FULL2NICK[x];
+function sameFirst(a,b){ if(a===b) return true;
+  if(!isNickW(a) && !isNickW(b) && a.length>5 && b.length>5) return false; // dos nombres completos distintos (Domingo/Dominga, Juan/Juana)
+  const A=forms(a), B=forms(b);
+  if(isNickW(a)||isNickW(b)){ if(isNickW(a)&&isNickW(b)){ for(const x of NICK[a]) if(NICK[b].includes(x)) return true; } else { const nk=isNickW(a)?a:b, full=isNickW(a)?b:a; if(NICK[nk].includes(full)) return true; } }
+  const [s1,l1]=a.length<=b.length?[a,b]:[b,a]; return s1.length>=3 && l1.length-s1.length>=2 && l1.startsWith(s1); }
+// 'exact' = mismo nombre escrito igual; 'nick' = probablemente la misma (sobrenombre); false = distinta
+function samePerson(a,b){ if(norm(a)===norm(b)) return 'exact'; const [fa,ra]=firstAndRest(a), [fb,rb]=firstAndRest(b);
+  if(ra&&rb&&ra[0]!==rb[0]) return false; return sameFirst(fa,fb)?'nick':false; }
 // ---------- RESPONSABLES DE LA QUINCENA ----------
 function quincenaOf(d){ d=new Date(d); const y=d.getFullYear(), m=d.getMonth(); const first=d.getDate()<=15;
   const a=new Date(y,m,first?1:16), b=first?new Date(y,m,16):new Date(y,m+1,1); return {a:ymd(a), b:ymd(b), label:`${first?'1':'16'} al ${first?'15':new Date(y,m+1,0).getDate()} de ${a.toLocaleDateString('es-CL',{month:'long'})}`}; }
@@ -385,13 +417,16 @@ function editQ(i){
 }
 // totales por persona sumando todas sus estadías (todas las reservas)
 function peopleTotals(){
-  const m={};
+  const groups=[];
   RES.filter(r=>!isBlk(r)).forEach(r=>getPersonas(r).forEach(p=>{
-    const k=norm(p.nombre); if(!k) return;
-    const t=m[k]=m[k]||{nombre:p.nombre,stays:[],noches:0,total:0,falta:0};
+    if(!norm(p.nombre)) return;
+    let t=groups.find(g=>g.names.some(n=>samePerson(n,p.nombre)));
+    if(!t){ t={names:[],stays:[],noches:0,total:0,falta:0}; groups.push(t); }
+    if(!t.names.some(n=>norm(n)===norm(p.nombre))) t.names.push(p.nombre);
     const c=pCost(p); t.stays.push({r,p}); t.noches+=pNights(p).length; t.total+=c; if(!isPaid(r,p)) t.falta+=c;
   }));
-  return Object.values(m).sort((a,b)=>a.nombre.localeCompare(b.nombre,'es'));
+  groups.forEach(g=>{ const sorted=[...g.names].sort((a,b)=>b.length-a.length); g.nombre=sorted[0]+(sorted.length>1?' ('+sorted.slice(1).join(', ')+')':''); });
+  return groups.sort((a,b)=>a.nombre.localeCompare(b.nombre,'es'));
 }
 function totalCard(t){ return `<div class="card tcard"><div class="top"><div class="who">${esc(t.nombre)}</div><b>${clp(t.total)}</b></div>
   <div class="mut">${t.stays.length} estadía${t.stays.length===1?'':'s'} · ${t.noches} noche${t.noches===1?'':'s'} en total</div>
@@ -400,7 +435,7 @@ function totalCard(t){ return `<div class="card tcard"><div class="top"><div cla
 // ---------- FAMILIAS (a quiénes les pago yo) ----------
 function famData(f){
   const ts=peopleTotals(), mem=(f.extras.miembros||[]);
-  const rows=mem.map(n=>{ const t=ts.find(x=>norm(x.nombre)===norm(n)); return {nombre:n, noches:t?t.noches:0, total:t?t.total:0, falta:t?t.falta:0, stays:t?t.stays.length:0}; });
+  const rows=mem.map(n=>{ const t=ts.find(x=>x.names.some(y=>samePerson(y,n))); return {nombre:n, noches:t?t.noches:0, total:t?t.total:0, falta:t?t.falta:0, stays:t?t.stays.length:0}; });
   return {rows, total:rows.reduce((s,r)=>s+r.total,0), falta:rows.reduce((s,r)=>s+r.falta,0)};
 }
 function famCard(f){
@@ -414,7 +449,7 @@ function famCard(f){
 }
 function editFam(id){
   const f=id?FAM.find(x=>x.id===id):null, sel=new Set((f?f.extras.miembros:[])||[]);
-  const known=[...new Set([...peopleTotals().map(t=>t.nombre), ...sel])].sort((a,b)=>a.localeCompare(b,'es'));
+  const known=[...new Set([...peopleTotals().map(t=>[...t.names].sort((a,b)=>b.length-a.length)[0]), ...sel])].sort((a,b)=>a.localeCompare(b,'es'));
   const m=document.createElement('div'); m.className='modal';
   const draw=()=>{ m.innerHTML=`<div class="card" style="max-height:85vh;overflow:auto"><h3>${f?'Editar familia':'Nueva familia'}</h3>
     <label>Nombre</label><input id="fmName" value="${esc(m._name ?? (f?f.responsable:''))}" placeholder="Ej: Familia de Rosario">
@@ -441,13 +476,13 @@ function editFam(id){
 function delFam(id){ const f=FAM.find(x=>x.id===id);
   showMsg(`¿Eliminar la familia "${esc(f.responsable)}"? Las reservas y los pagos no se tocan.`, async()=>{ try{ await delRes(id); await load(); state.tab='people'; render(); }catch(e){ showMsg(e.message) } }); }
 function payFam(id){
-  const f=FAM.find(x=>x.id===id), mem=new Set((f.extras.miembros||[]).map(norm)), d=famData(f);
+  const f=FAM.find(x=>x.id===id), memL=(f.extras.miembros||[]), isMem=n=>memL.some(m=>samePerson(m,n)), d=famData(f);
   const m=document.createElement('div'); m.className='modal';
   m.innerHTML=`<div class="card"><p>¿Marcar como pagado todo lo de <b>${esc(f.responsable)}</b>? Son <b>${clp(d.falta)}</b> de ${d.rows.filter(r=>r.falta).map(r=>esc(r.nombre)).join(', ')}.</p><div class="row"><button class="btn sec">Cancelar</button><button class="btn">Sí, pagado</button></div></div>`;
   document.body.appendChild(m); const bs=m.querySelectorAll('button'); bs[0].onclick=()=>m.remove();
   bs[1].onclick=async()=>{ m.remove();
-    try{ for(const r of RES.filter(r=>!isBlk(r))){ const ps=getPersonas(r); if(!ps.some(p=>mem.has(norm(p.nombre))&&!isPaid(r,p))) continue;
-        const np=ps.map(p=>({...p,pagado:isPaid(r,p)||mem.has(norm(p.nombre))}));
+    try{ for(const r of RES.filter(r=>!isBlk(r))){ const ps=getPersonas(r); if(!ps.some(p=>isMem(p.nombre)&&!isPaid(r,p))) continue;
+        const np=ps.map(p=>({...p,pagado:isPaid(r,p)||isMem(p.nombre)}));
         await saveRes({...r,extras:{...r.extras,personas:np,pagado:false}}); }
       await load(); state.tab='people'; render(); }catch(e){ showMsg(e.message) } };
 }
@@ -479,10 +514,10 @@ function renderSearch(){
   const q=norm(state.q);
   if(!q){ box.innerHTML=''; lst.style.display=''; return; }
   lst.style.display='none';
-  const hits=[]; RES.filter(r=>!isBlk(r)).forEach(r=>getPersonas(r).forEach(p=>{ if(norm(p.nombre).includes(q)) hits.push({r,p}); }));
+  const hits=[]; RES.filter(r=>!isBlk(r)).forEach(r=>getPersonas(r).forEach(p=>{ if(norm(p.nombre).includes(q) || samePerson(state.q,p.nombre)) hits.push({r,p}); }));
   hits.sort((a,b)=>a.p.inD.localeCompare(b.p.inD));
   if(!hits.length){ box.innerHTML=`<div class="card mut">No hay nadie llamado "${esc(state.q)}" en las reservas.</div>`; return; }
-  const tots=peopleTotals().filter(t=>norm(t.nombre).includes(q));
+  const tots=peopleTotals().filter(t=>norm(t.nombre).includes(q) || t.names.some(n=>samePerson(state.q,n)));
   box.innerHTML=tots.map(totalCard).join('') + (hits.length>1||tots.length?'<div class="mut" style="margin:4px 2px 8px">Estadías:</div>':'') + hits.map(({r,p})=>{ const n=pNights(p).length, until=canStayUntil(r,p), B=p.bed&&BEDS[p.bed];
     return `<div class="card res" style="border-left-color:${color(r.responsable)}">
       <div class="who">${esc(p.nombre)}</div>
@@ -654,8 +689,11 @@ function goStep(n){ state.edit.cur.step=n; render(); }
 function cancelPerson(){ state.edit.cur=null; render(); }
 function nextStep(){ const c=state.edit.cur; if(c.step===1 && !c.nombre.trim()){ document.getElementById('sErr').textContent='Escribe el nombre.'; return; } c.nombre=c.nombre.trim(); c.step++; render(); }
 function copyDates(){ const f=state.edit, prev=f.personas.filter((p,i)=>i!==f.cur.idx), s=prev[prev.length-1];
-  const hits=dupHits(f.cur.nombre,s.inD,s.outD,f.cur.idx); if(hits.length){ showMsg(dupMsg(f.cur.nombre,hits)); return; }
-  Object.assign(f.cur,{inD:s.inD,outD:s.outD,inT:s.inT,outT:s.outT}); afterDates(); }
+  const go=()=>{ Object.assign(f.cur,{inD:s.inD,outD:s.outD,inT:s.inT,outT:s.outT}); afterDates(); };
+  const hits=dupHits(f.cur.nombre,s.inD,s.outD,f.cur.idx);
+  if(hits.some(h=>h.k==='exact')){ showMsg(dupMsg(f.cur.nombre,hits)); return; }
+  if(hits.length){ dupNick(f.cur.nombre,hits,go); return; }
+  go(); }
 function afterDates(){ const c=state.edit.cur; const ns=nightsBetween(dLocal(c.inD),dLocal(c.outD));
   if(c.bed && !bedState(c.bed,ns).ok) c.bed=null;
   c.step=3; render(); }
@@ -673,9 +711,17 @@ function savePerson(){
 // misma persona (mismo nombre) en fechas que se cruzan, en este grupo o en otro
 function dupHits(nombre,inD,outD,skipIdx){
   const f=state.edit, n=norm(nombre), out=[];
-  f.personas.forEach((p,i)=>{ if(i!==skipIdx && norm(p.nombre)===n && p.inD<outD && inD<p.outD) out.push({grupo:'este mismo grupo',p}); });
-  RES.filter(r=>r.id!==f.id && !isBlk(r)).forEach(r=>getPersonas(r).forEach(p=>{ if(norm(p.nombre)===n && p.inD<outD && inD<p.outD) out.push({grupo:'el grupo de '+r.responsable,p}); }));
-  return out;
+  f.personas.forEach((p,i)=>{ const k=samePerson(nombre,p.nombre); if(i!==skipIdx && k && p.inD<outD && inD<p.outD) out.push({grupo:'este mismo grupo',p,k}); });
+  RES.filter(r=>r.id!==f.id && !isBlk(r)).forEach(r=>getPersonas(r).forEach(p=>{ const k=samePerson(nombre,p.nombre); if(k && p.inD<outD && inD<p.outD) out.push({grupo:'el grupo de '+r.responsable,p,k}); }));
+  return out.sort((a,b)=>(a.k==='exact'?0:1)-(b.k==='exact'?0:1));
+}
+function dupNick(nombre,hits,onYes){ // coincidencia por sobrenombre: preguntar
+  const h=hits[0], m=document.createElement('div'); m.className='modal';
+  m.innerHTML=`<div class="card"><p>¿<b>${esc(nombre)}</b> es la misma persona que <b>${esc(h.p.nombre)}</b>?</p><p class="mut" style="font-size:14px">${esc(h.p.nombre)} ya está anotada del ${fmtD(dLocal(h.p.inD))} al ${fmtD(dLocal(h.p.outD))} en ${esc(h.grupo)}.</p>
+    <div class="row"><button class="btn sec">Sí, es la misma</button><button class="btn">No, es otra persona</button></div></div>`;
+  document.body.appendChild(m); const bs=m.querySelectorAll('button');
+  bs[0].onclick=()=>{ m.remove(); showMsg(`Entonces no se puede: ${esc(h.p.nombre)} ya tiene esas noches. Elige otras fechas o corrige su otra reserva.`); };
+  bs[1].onclick=()=>{ m.remove(); onYes(); };
 }
 function dupMsg(nombre,hits){ const h=hits[0]; return `<b>${esc(nombre)}</b> ya está anotada del ${fmtD(dLocal(h.p.inD))} al ${fmtD(dLocal(h.p.outD))} en ${esc(h.grupo)}. Una persona no puede estar en dos lugares las mismas noches. Si es otra persona con el mismo nombre, vuelve al paso 1 y agrégale una inicial (ej: ${esc(nombre)} G.).`; }
 
@@ -719,8 +765,10 @@ function renderPicker(){
 function pkOk(){
   if(!PK.a||!PK.b) return;
   if(PK.mode==='person'){ const c=state.edit.cur, hits=dupHits(c.nombre,PK.a,PK.b,c.idx);
-    if(hits.length){ const host=document.getElementById('pkHost'); const e=document.createElement('div'); e.className='err'; e.innerHTML=dupMsg(c.nombre,hits); host.querySelector('.pk-msg').after(e); return; }
-    Object.assign(c,{inD:PK.a,outD:PK.b,inT:PK.inT,outT:PK.outT}); afterDates(); }
+    const go=()=>{ Object.assign(c,{inD:PK.a,outD:PK.b,inT:PK.inT,outT:PK.outT}); afterDates(); };
+    if(hits.some(h=>h.k==='exact')){ const host=document.getElementById('pkHost'); host.querySelector('.err')?.remove(); const e=document.createElement('div'); e.className='err'; e.innerHTML=dupMsg(c.nombre,hits); host.querySelector('.pk-msg').after(e); return; }
+    if(hits.length){ dupNick(c.nombre,hits,go); return; }
+    go(); }
   else { Object.assign(state.edit.blk,{inD:PK.a,outD:PK.b,inT:PK.inT,outT:PK.outT}); closePicker(); renderForm(); }
 }
 
@@ -739,7 +787,7 @@ async function submitForm(){
        camas:hs.flatMap(h=>bedsOf(h.id).map(x=>{ const o={}; ns.forEach(d=>o[d]=[]); return {bed:x.id,noches:o}; })),extras:{tipo:'bloqueo'},notas:f.notas.trim()};
   } else {
     if(!f.personas.length) return err.textContent='Agrega al menos una persona.';
-    for(let i=0;i<f.personas.length;i++){ const p=f.personas[i], hits=dupHits(p.nombre,p.inD,p.outD,i); if(hits.length){ showMsg(dupMsg(p.nombre,hits)); return; } }
+    for(let i=0;i<f.personas.length;i++){ const p=f.personas[i], hits=dupHits(p.nombre,p.inD,p.outD,i).filter(h=>h.k==='exact'); if(hits.length){ showMsg(dupMsg(p.nombre,hits)); return; } }
     const {a,b}=groupRange(f.personas);
     r={id:f.id,responsable:f.responsable.trim(),check_in:a.toISOString(),check_out:b.toISOString(),camas:camasFrom(f.personas),
        extras:{...f.extras,pagado:!!f.extras.pagado,personas:f.personas},notas:f.notas.trim()};
