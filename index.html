@@ -14,8 +14,10 @@
 :root{--bg:#eef6f7;--card:#fff;--ink:#12313b;--mut:#5d7680;--pri:#0f6e8c;--pri2:#dff0f5;--line:#d8e6ea;--free:#e8f6ee;--freeb:#86c9a3;--occ:#f2eeee;--occb:#d9cccc;--sel:#0f6e8c;--warn:#d0573a;--sun:#f4a259;--forest:#2f7a57}
 *{box-sizing:border-box}
 body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);padding-bottom:84px}
-header{position:relative;color:#fff;height:150px;overflow:hidden;background:#0f4c5c}
-header svg{position:absolute;inset:0;width:100%;height:100%}
+header{position:relative;color:#fff;height:190px;overflow:hidden;background:#0f4c5c}
+header .photo{position:absolute;inset:0;background:url(header.jpg) center 30%/cover no-repeat}
+header::after{content:'';position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,0) 40%,rgba(0,0,0,.55))}
+header .t{z-index:1}
 header .t{position:absolute;left:16px;bottom:14px;text-shadow:0 1px 6px rgba(0,0,0,.35)}
 header h1{margin:0;font-size:28px;letter-spacing:.5px;font-weight:800}
 header small{opacity:.95;font-size:14px}
@@ -135,23 +137,7 @@ table.occ tr.tot td{background:#f3f9fa;font-weight:600}
 </head>
 <body>
 <header>
-<svg viewBox="0 0 400 150" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
- <defs>
-  <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7cc4dc"/><stop offset=".7" stop-color="#cfe9ef"/><stop offset="1" stop-color="#ffe2bf"/></linearGradient>
-  <linearGradient id="lake" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a8fae"/><stop offset="1" stop-color="#0f4c5c"/></linearGradient>
- </defs>
- <rect width="400" height="150" fill="url(#sky)"/>
- <circle cx="322" cy="40" r="15" fill="#ffd9a0" opacity=".9"/>
- <path d="M0 92 L60 70 L110 84 L170 62 L215 80 L240 74 L300 88 L360 72 L400 82 V100 H0Z" fill="#8fb7c4"/>
- <path d="M188 92 L232 38 L246 36 L292 92Z" fill="#7d97a6"/>
- <path d="M226 46 L232 38 L246 36 L254 46 L246 49 L239 45 L233 50Z" fill="#fff"/>
- <path d="M0 100 Q40 82 90 92 T190 90 T300 94 T400 88 V104 H0Z" fill="#2f7a57"/>
- <path d="M0 104 Q60 92 130 100 T260 98 T400 100 V108 H0Z" fill="#225e44"/>
- <rect y="106" width="400" height="44" fill="url(#lake)"/>
- <g stroke="#bfe6f0" stroke-width="1.4" stroke-linecap="round" opacity=".55">
-  <path d="M230 116 H260"/><path d="M290 130 H350"/><path d="M250 140 H285"/><path d="M340 112 H380"/><path d="M300 120 H322" stroke="#ffd9a0" opacity=".9"/>
- </g>
-</svg>
+<div class="photo"></div>
 <div class="t"><h1>Colico</h1><small id="hsub">Casa Grande · Casa Chica</small></div>
 </header>
 <div id="banner" class="banner hidden"></div>
