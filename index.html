@@ -515,7 +515,9 @@ function renderPersonStep(){
 function goStep(n){ state.edit.cur.step=n; render(); }
 function cancelPerson(){ state.edit.cur=null; render(); }
 function nextStep(){ const c=state.edit.cur; if(c.step===1 && !c.nombre.trim()){ document.getElementById('sErr').textContent='Escribe el nombre.'; return; } c.nombre=c.nombre.trim(); c.step++; render(); }
-function copyDates(){ const f=state.edit, prev=f.personas.filter((p,i)=>i!==f.cur.idx), s=prev[prev.length-1]; Object.assign(f.cur,{inD:s.inD,outD:s.outD,inT:s.inT,outT:s.outT}); afterDates(); }
+function copyDates(){ const f=state.edit, prev=f.personas.filter((p,i)=>i!==f.cur.idx), s=prev[prev.length-1];
+  const hits=dupHits(f.cur.nombre,s.inD,s.outD,f.cur.idx); if(hits.length){ showMsg(dupMsg(f.cur.nombre,hits)); return; }
+  Object.assign(f.cur,{inD:s.inD,outD:s.outD,inT:s.inT,outT:s.outT}); afterDates(); }
 function afterDates(){ const c=state.edit.cur; const ns=nightsBetween(dLocal(c.inD),dLocal(c.outD));
   if(c.bed && !bedState(c.bed,ns).ok) c.bed=null;
   c.step=3; render(); }
@@ -529,6 +531,15 @@ function savePerson(){
   if(c.idx>=0) f.personas[c.idx]=p; else f.personas.push(p);
   f.cur=null; render();
 }
+
+// misma persona (mismo nombre) en fechas que se cruzan, en este grupo o en otro
+function dupHits(nombre,inD,outD,skipIdx){
+  const f=state.edit, n=norm(nombre), out=[];
+  f.personas.forEach((p,i)=>{ if(i!==skipIdx && norm(p.nombre)===n && p.inD<outD && inD<p.outD) out.push({grupo:'este mismo grupo',p}); });
+  RES.filter(r=>r.id!==f.id && !isBlk(r)).forEach(r=>getPersonas(r).forEach(p=>{ if(norm(p.nombre)===n && p.inD<outD && inD<p.outD) out.push({grupo:'el grupo de '+r.responsable,p}); }));
+  return out;
+}
+function dupMsg(nombre,hits){ const h=hits[0]; return `<b>${esc(nombre)}</b> ya está anotada del ${fmtD(dLocal(h.p.inD))} al ${fmtD(dLocal(h.p.outD))} en ${esc(h.grupo)}. Una persona no puede estar en dos lugares las mismas noches. Si es otra persona con el mismo nombre, vuelve al paso 1 y agrégale una inicial (ej: ${esc(nombre)} G.).`; }
 
 // ---------- CALENDARIO GRANDE ----------
 let PK=null;
@@ -569,7 +580,9 @@ function renderPicker(){
 }
 function pkOk(){
   if(!PK.a||!PK.b) return;
-  if(PK.mode==='person'){ Object.assign(state.edit.cur,{inD:PK.a,outD:PK.b,inT:PK.inT,outT:PK.outT}); afterDates(); }
+  if(PK.mode==='person'){ const c=state.edit.cur, hits=dupHits(c.nombre,PK.a,PK.b,c.idx);
+    if(hits.length){ const host=document.getElementById('pkHost'); const e=document.createElement('div'); e.className='err'; e.innerHTML=dupMsg(c.nombre,hits); host.querySelector('.pk-msg').after(e); return; }
+    Object.assign(c,{inD:PK.a,outD:PK.b,inT:PK.inT,outT:PK.outT}); afterDates(); }
   else { Object.assign(state.edit.blk,{inD:PK.a,outD:PK.b,inT:PK.inT,outT:PK.outT}); closePicker(); renderForm(); }
 }
 
@@ -587,6 +600,7 @@ async function submitForm(){
        camas:hs.flatMap(h=>bedsOf(h.id).map(x=>{ const o={}; ns.forEach(d=>o[d]=[]); return {bed:x.id,noches:o}; })),extras:{tipo:'bloqueo'},notas:f.notas.trim()};
   } else {
     if(!f.personas.length) return err.textContent='Agrega al menos una persona.';
+    for(let i=0;i<f.personas.length;i++){ const p=f.personas[i], hits=dupHits(p.nombre,p.inD,p.outD,i); if(hits.length){ showMsg(dupMsg(p.nombre,hits)); return; } }
     const {a,b}=groupRange(f.personas);
     r={id:f.id,responsable:f.responsable.trim(),check_in:a.toISOString(),check_out:b.toISOString(),camas:camasFrom(f.personas),
        extras:{...f.extras,pagado:!!f.extras.pagado,personas:f.personas},notas:f.notas.trim()};
